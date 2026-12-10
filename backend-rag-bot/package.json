@@ -1,0 +1,35 @@
+{
+  "name": "langchain-agent",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test",
+    "dev": "node src/index.js",
+    "server": "node src/server.js",
+    "db:init": "node src/database/initDatabase.js",
+    "db:seed": "node src/database/seedCatalog.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.5.1",
+    "@langchain/google-genai": "^2.3.8",
+    "@langchain/openai": "^1.8.6",
+    "@langchain/textsplitters": "^1.0.2",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "langchain": "^1.6.9",
+    "langsmith": "^0.14.5",
+    "mongodb": "^7.9.1",
+    "openai": "^7.71.0",
+    "openevals": "^0.2.3"
+  }
+}

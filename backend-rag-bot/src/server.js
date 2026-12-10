@@ -1,0 +1,40 @@
+import dotenv from "dotenv";
+import {
+    ChatGoogleGenerativeAI,
+    GoogleGenerativeAIEmbeddings
+} from "@langchain/google-genai";
+
+import { validateEnv } from "./config/env.js";
+import { loadAppConfig } from "./config/appConfig.js";
+import { closeDB } from "./config/db.js";
+import { createApp } from "./app.js";
+
+dotenv.config();
+validateEnv();
+
+const config = loadAppConfig();
+const llm = new ChatGoogleGenerativeAI({
+    model: process.env.LLM_MODEL,
+    apiKey: process.env.GOOGLE_API_KEY,
+    temperature: 0
+});
+const embeddings = new GoogleGenerativeAIEmbeddings({
+    model: process.env.EMBEDDING_MODEL,
+    apiKey: process.env.GOOGLE_API_KEY
+});
+
+const app = createApp({ llm, embeddings, config });
+const server = app.listen(config.port, () => {
+    console.log(JSON.stringify({ level: "info", message: `RAG API running on http://localhost:${config.port}` }));
+});
+
+async function shutdown(signal) {
+    console.log(JSON.stringify({ level: "info", message: `Received ${signal}, shutting down...` }));
+    server.close(async () => {
+        await closeDB();
+        process.exit(0);
+    });
+}
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
