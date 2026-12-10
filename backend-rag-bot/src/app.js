@@ -14,6 +14,8 @@ import { createSellerInventoryRoutes, createStockerInventoryRoutes } from "./fea
 import { createBuyerCartRoutes } from "./features/cart/cartRoutes.js";
 import { createBuyerCheckoutRoutes } from "./features/checkout/checkoutRoutes.js";
 import { createCheckoutService } from "./features/checkout/checkoutService.js";
+import { createBuyerPaymentRoutes, createPaymentWebhookRoutes } from "./features/payments/paymentRoutes.js";
+import { createPaymentService, createRazorpayClient } from "./features/payments/paymentService.js";
 
 export function createApp({
     llm,
@@ -23,12 +25,23 @@ export function createApp({
     askService,
     getMarketplaceDb,
     quoteFx,
+    razorpayClient,
     authConfig = config.auth
 } = {}) {
     const app = express();
     app.disable("x-powered-by");
     app.use(requestId);
     app.use(createCorsMiddleware(config.corsOrigin || "http://localhost:5173"));
+    let paymentService;
+    if (typeof getMarketplaceDb === "function" && authConfig?.jwtSecret) {
+        const resolvedRazorpayClient = razorpayClient || createRazorpayClient(config.razorpay);
+        paymentService = createPaymentService({
+            getDb: getMarketplaceDb,
+            razorpayClient: resolvedRazorpayClient,
+            reservationMinutes: config.inventoryReservationMinutes || 15
+        });
+        app.use("/api/webhooks", createPaymentWebhookRoutes({ paymentService }));
+    }
     app.use(express.json({ limit: "10kb" }));
     if (typeof getMarketplaceDb === "function" && authConfig?.jwtSecret) {
         const authService = createAuthService({ getDb: getMarketplaceDb, config: authConfig });
@@ -62,6 +75,11 @@ export function createApp({
             authService,
             allowedOrigin: config.corsOrigin || "http://localhost:5173",
             checkoutService
+        }));
+        app.use("/api/payments", createBuyerPaymentRoutes({
+            authService,
+            allowedOrigin: config.corsOrigin || "http://localhost:5173",
+            paymentService
         }));
         app.use("/api/seller", createSellerRoutes(sellerRouteOptions));
         app.use("/api/admin/sellers", createAdminSellerRoutes(sellerRouteOptions));

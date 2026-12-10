@@ -42,6 +42,11 @@ export function loadAppConfig(env = process.env) {
         corsOrigin: env.CORS_ORIGIN || "http://localhost:5173",
         rateLimitMax,
         inventoryReservationMinutes,
+        razorpay: {
+            keyId: env.RAZORPAY_KEY_ID || "",
+            keySecret: env.RAZORPAY_KEY_SECRET || "",
+            webhookSecret: env.RAZORPAY_WEBHOOK_SECRET || ""
+        },
         auth: {
             jwtSecret: authJwtSecret,
             issuer: env.AUTH_TOKEN_ISSUER || "nutricart-api",
