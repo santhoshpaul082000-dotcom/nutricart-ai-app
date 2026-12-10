@@ -16,6 +16,7 @@ import { createBuyerCheckoutRoutes } from "./features/checkout/checkoutRoutes.js
 import { createCheckoutService } from "./features/checkout/checkoutService.js";
 import { createBuyerPaymentRoutes, createPaymentWebhookRoutes } from "./features/payments/paymentRoutes.js";
 import { createPaymentService, createRazorpayClient } from "./features/payments/paymentService.js";
+import { createSellerAnalyticsRoutes, createAdminAnalyticsRoutes } from "./features/analytics/analyticsRoutes.js";
 
 export function createApp({
     llm,
@@ -65,6 +66,7 @@ export function createApp({
         app.locals.checkoutService = checkoutService;
         app.use("/api/seller/products", createSellerProductRoutes(sellerRouteOptions));
         app.use("/api/seller/inventory", createSellerInventoryRoutes(sellerRouteOptions));
+        app.use("/api/seller/analytics", createSellerAnalyticsRoutes(sellerRouteOptions));
         app.use("/api/stocker/inventory", createStockerInventoryRoutes(sellerRouteOptions));
         app.use("/api/cart", createBuyerCartRoutes({
             getDb: getMarketplaceDb,
@@ -83,6 +85,7 @@ export function createApp({
         }));
         app.use("/api/seller", createSellerRoutes(sellerRouteOptions));
         app.use("/api/admin/sellers", createAdminSellerRoutes(sellerRouteOptions));
+        app.use("/api/admin/analytics", createAdminAnalyticsRoutes(sellerRouteOptions));
         app.use("/api/catalog", createPublicCatalogRoutes({ getDb: getMarketplaceDb }));
     }
     app.use("/api/ask", createRagRateLimit({ max: config.rateLimitMax || 30 }));
