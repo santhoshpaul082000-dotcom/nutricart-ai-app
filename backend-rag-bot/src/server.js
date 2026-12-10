@@ -6,7 +6,7 @@ import {
 
 import { validateEnv } from "./config/env.js";
 import { loadAppConfig } from "./config/appConfig.js";
-import { closeDB } from "./config/db.js";
+import { closeDB, connectMarketplaceDB } from "./config/db.js";
 import { createApp } from "./app.js";
 
 dotenv.config();
@@ -23,7 +23,12 @@ const embeddings = new GoogleGenerativeAIEmbeddings({
     apiKey: process.env.GOOGLE_API_KEY
 });
 
-const app = createApp({ llm, embeddings, config });
+const app = createApp({
+    llm,
+    embeddings,
+    config,
+    getMarketplaceDb: connectMarketplaceDB
+});
 const server = app.listen(config.port, () => {
     console.log(JSON.stringify({ level: "info", message: `RAG API running on http://localhost:${config.port}` }));
 });

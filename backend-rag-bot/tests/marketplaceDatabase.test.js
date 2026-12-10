@@ -76,6 +76,9 @@ test("declares unique constraints and validator requirements for identity and mo
     assert.deepEqual(MARKETPLACE_COLLECTION_SCHEMAS.seller_monthly_statements.$jsonSchema.required.includes("currency"), true);
     assert.deepEqual(MARKETPLACE_COLLECTION_SCHEMAS.seller_payouts.$jsonSchema.required.includes("sourceCurrency"), true);
     assert.equal(MARKETPLACE_INDEXES.sessions.find((entry) => entry.name === "ttl_sessions_expiry").expireAfterSeconds, 0);
+    assert.equal(MARKETPLACE_INDEXES.sessions.find((entry) => entry.name === "uq_sessions_one_active_per_user").unique, true);
+    assert.equal(MARKETPLACE_INDEXES.sessions.find((entry) => entry.name === "uq_sessions_one_active_per_user").partialFilterExpression.active, true);
+    assert.ok(MARKETPLACE_COLLECTION_SCHEMAS.sessions.$jsonSchema.properties.usedRefreshTokenHashes);
     assert.equal(MARKETPLACE_INDEXES.seller_ledger.some((entry) => "expireAfterSeconds" in entry), false);
     assert.equal(MARKETPLACE_INDEXES.audit_logs.some((entry) => "expireAfterSeconds" in entry), false);
 });

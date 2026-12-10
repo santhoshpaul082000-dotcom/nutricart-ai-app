@@ -26,6 +26,8 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         emailNormalized: string({ minLength: 3, maxLength: 320 }),
         passwordHash: string({ minLength: 20 }),
         roles: { bsonType: "array", minItems: 1, items: { enum: ["BUYER", "SELLER", "STOCKER", "ADMIN"] } },
+        permissions: { bsonType: "array", items: string({ minLength: 1, maxLength: 100 }) },
+        authVersion: { bsonType: ["int", "long"], minimum: 0 },
         status: { enum: ["active", "pending_verification", "suspended", "closed"] },
         displayName: string(),
         locale: string(),
@@ -36,6 +38,9 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         userId: objectId,
         tokenHash: string({ minLength: 32 }),
         expiresAt: date,
+        active: { bsonType: "bool" },
+        usedRefreshTokenHashes: { bsonType: "array", items: { bsonType: "object", required: ["hash", "rotatedAt"], properties: { hash: string({ minLength: 64, maxLength: 64 }), rotatedAt: date } } },
+        revocationReason: string(),
         lastSeenAt: date,
         revokedAt: date,
         userAgentHash: string()

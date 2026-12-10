@@ -8,6 +8,8 @@ export const MARKETPLACE_INDEXES = {
     sessions: [
         index("uq_sessions_token_hash", { tokenHash: 1 }, { unique: true }),
         index("ix_sessions_user", { userId: 1 }),
+        index("uq_sessions_one_active_per_user", { userId: 1 }, { unique: true, partialFilterExpression: { active: true } }),
+        index("ix_sessions_used_refresh_hash", { "usedRefreshTokenHashes.hash": 1 }),
         index("ttl_sessions_expiry", { expiresAt: 1 }, { expireAfterSeconds: 0 })
     ],
     password_reset_tokens: [
