@@ -6,6 +6,10 @@ This file is the durable record for Stage 6.5 decisions. Keep it updated after e
 
 - Stage 7.1 frontend setup is implemented.
 - Stage 7.2 MongoDB schemas, indexes, explicit initialization, and catalog seed tooling are implemented. No database initialization or seeding has been run against a configured database.
+- Stage 7.3 authentication, sessions, and RBAC are implemented.
+- Stage 7.4 seller onboarding, verification, dashboard summaries, and Stocker assignments are implemented. Database validator/index changes remain unapplied until an explicit `npm run db:init`.
+- Stage 7.5 seller and Stocker inventory batch management is implemented, including scoped APIs, audited versioned quantity/status updates, and role-specific dashboards. The inventory validator change requires a separately scheduled marketplace `npm run db:init`; no database operation was run.
+- Stage 7.6 buyer cart management is implemented using the existing cart collection and unique buyer index. The validator now permits item IDs, product/seller references, price snapshots, and a cart version. Cart endpoints are authenticated/CSRF-protected; no database initialization or migration was run.
 
 ## Project Baseline
 
@@ -14,7 +18,7 @@ This file is the durable record for Stage 6.5 decisions. Keep it updated after e
 - API namespace: `/api/v1`; errors follow RFC 9457 style; responses carry `X-Request-ID`.
 - Preserve the existing general RAG API (`GET /`, `POST /api/ask`) and Gemini/LangChain implementation. Add product-aware AI separately. General questions may be public; personalized recommendations require login; cart/order actions require an authenticated buyer. AI output is never authoritative for price, stock, or order status.
 - Frontend architecture uses React Router, TanStack Query, a shared API client, and feature modules. Tailwind CSS 4 is the only styling framework. The approved router, query, and testing packages were installed in `frontend-rag-bot/` for Stage 7.1; this does not implement authentication or marketplace behavior.
-- Authentication design: MongoDB-backed opaque server-side sessions in Secure, HttpOnly cookies; Argon2id password hashes; CSRF token endpoint/header; backend-enforced RBAC plus ownership/assignment checks. Frontend guards are UX only.
+- Authentication design: short-lived HS256 JWT access tokens backed by active MongoDB sessions, hashed opaque rotating refresh tokens in Secure, HttpOnly cookies; Argon2id password hashes; CSRF cookie/header; backend-enforced RBAC plus ownership/assignment checks. Frontend guards are UX only.
 - Roles: `BUYER`, `SELLER`, `STOCKER`, `ADMIN`. Sellers invite Stockers; Stockers set their own credentials. Seller assignments can be revoked without disabling a Stocker’s entire account. Stockers operate only on assigned inventory and permissions; Admin can monitor accounts and assignments.
 
 ## Finalized Decisions

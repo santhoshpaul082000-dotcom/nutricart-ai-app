@@ -60,11 +60,6 @@ export function createAuthService({ getDb, config, now = () => new Date() }) {
         const refreshToken = newOpaqueToken();
         const refreshExpiresAt = new Date(timestamp.getTime() + config.refreshTokenDays * 24 * 60 * 60 * 1000);
 
-        await sessions.updateMany(
-            { userId: user._id, active: true, revokedAt: { $exists: false } },
-            { $set: { active: false, revokedAt: timestamp, revocationReason: "new_login" } }
-        );
-
         const session = {
             userId: user._id,
             tokenHash: hashToken(refreshToken),
@@ -80,11 +75,7 @@ export function createAuthService({ getDb, config, now = () => new Date() }) {
             inserted = await sessions.insertOne(session);
         } catch (error) {
             if (error?.code !== 11000) throw error;
-            await sessions.updateMany(
-                { userId: user._id, active: true, revokedAt: { $exists: false } },
-                { $set: { active: false, revokedAt: now(), revocationReason: "concurrent_login" } }
-            );
-            inserted = await sessions.insertOne(session);
+            throw new AuthError(503, "Could not create a session. Please retry.", "SESSION_CREATE_FAILED");
         }
 
         const authVersion = user.authVersion || 0;

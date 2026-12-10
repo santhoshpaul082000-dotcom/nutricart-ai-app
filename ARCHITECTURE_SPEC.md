@@ -1,6 +1,6 @@
 # NutriCart-AI Consolidated Architecture Specification
 
-**Status:** Stage 7.1 project setup and Stage 7.2 MongoDB foundation are implemented. Authentication and marketplace workflows are still unimplemented. Approved decisions are tracked in `ARCHITECTURE_DECISIONS.md`; later implementation stages require user approval.
+**Status:** Stages 7.1–7.5 are implemented: frontend setup, MongoDB foundation, authentication/RBAC, seller onboarding/management, and seller/Stocker inventory batch management. Later implementation stages require user approval. Seller and inventory API behavior is documented in `backend-rag-bot/docs/seller-management.md` and `backend-rag-bot/docs/inventory-management.md`.
 
 ## 1. Product Scope
 
@@ -8,7 +8,7 @@ NutriCart-AI is a global multi-vendor marketplace from day one. Sellers worldwid
 
 ## 2. System Architecture
 
-- **Frontend:** React 19, Vite, JavaScript/JSX, Tailwind CSS 4 only. React Router, TanStack Query, and the approved Vitest/Testing Library stack are installed in the frontend project. Role layouts, the shared API client, and provider setup are scaffolding; authentication and marketplace features are not implemented.
+- **Frontend:** React 19, Vite, JavaScript/JSX, Tailwind CSS 4 only. React Router, TanStack Query, and Vitest/Testing Library are installed. Shared API client, role layouts, Seller/Stocker inventory dashboards, and the buyer catalog/cart UI are implemented. The frontend still has no login UI; protected API actions require a valid session cookie.
 - **Backend:** Node.js, Express 5, JavaScript ES modules. Use versioned `/api/v1` routes, controllers for HTTP concerns, services for business workflows, and repository/data-access modules for MongoDB operations.
 - **Database:** MongoDB official driver. Marketplace collections live in `nutricart_marketplace` by default, separate from existing `rag_db.rag_collection`. Stage 7.2 provides validators, indexes, and explicit init/seed commands; no live initialization has been run. Use transactions/conditional atomic updates for checkout and ledger operations on a replica set or sharded deployment.
 - **Payments:** Razorpay Standard Checkout for cards and UPI only for supported country/currency/account configurations. Backend creates provider orders, verifies signatures, and treats verified webhooks/provider status as authoritative.
@@ -16,13 +16,13 @@ NutriCart-AI is a global multi-vendor marketplace from day one. Sellers worldwid
 
 ## 3. Identity, Sessions, and Authorization
 
-Use MongoDB-backed opaque server sessions in Secure, HttpOnly cookies, Argon2id password hashes, CSRF token retrieval plus a custom request header, and endpoint-level backend authorization. Use RFC 9457-style API errors and `X-Request-ID`.
+Use short-lived HS256 JWT access tokens backed by active MongoDB session records, hashed opaque rotating refresh tokens in Secure, HttpOnly cookies, Argon2id password hashes, CSRF cookie/header checks, and endpoint-level backend authorization. Use RFC 9457-style API errors and `X-Request-ID`.
 
 Roles are `BUYER`, `SELLER`, `STOCKER`, and `ADMIN`. Apply RBAC with ownership and assignment scope on every protected operation. Frontend route guards are for navigation UX only; the backend is authoritative. Sellers invite Stockers; Stockers set their own credentials. Sellers revoke company assignments, while Admin can monitor all Stocker accounts and assignments.
 
 ## 4. Seller and Catalog Lifecycle
 
-Seller profiles require a business name, logo, and business profile. Seller verification is reviewed by Admin and audited. Failed bank-account verification disables payouts; bank details must be reverified when changed, and verification history is retained.
+Seller profiles require a company name, seller-scoped logo storage reference, business profile, contact name/email/phone, country, listing currency, and business timezone. Seller verification is reviewed by an Admin with explicit permission and audited. API statuses are `PENDING`, `APPROVED`, `REJECTED`, and `SUSPENDED`; seller and Stocker resource access requires an approved seller. Failed bank-account verification disables payouts; bank details must be reverified when changed, and verification history is retained.
 
 Every new product requires Admin approval in V1. Seller submissions are `pending_approval` and hidden from buyers until approved. Rejections include a reason and can be corrected/resubmitted. Admin reviews product content, ingredients, nutrition facts, and ingredient-label evidence. Products must meet required data/evidence rules before publication. Sellers can only edit their own company/catalog data.
 
@@ -48,11 +48,11 @@ Seller payouts are batched weekly, independently of monthly statements. Release 
 
 ## 7. Proposed API and Frontend Integration
 
-Marketplace APIs use `/api/v1`. Proposed domains include `/auth`, `/users`, `/seller`, `/admin`, `/categories`, `/products`, `/ingredients`, `/inventory`, `/cart`, `/checkout`, `/orders`, `/reviews`, `/stocker`, and `/ai/shopping`. These APIs are proposed, not implemented. Preserve existing `/` health and `/api/ask` RAG routes during migration.
+Marketplace APIs currently use the `/api` namespace in this checkout. Authentication endpoints are documented in `backend-rag-bot/docs/authentication.md`; seller onboarding, review, dashboard, and Stocker assignment endpoints are documented in `backend-rag-bot/docs/seller-management.md`; inventory endpoints are documented in `backend-rag-bot/docs/inventory-management.md`; cart routes and price/inventory behavior are documented in `backend-rag-bot/docs/cart-management.md`. Cart, authentication, catalog, seller, and inventory features are implemented. Checkout, orders, reviews, payments, and product-aware shopping AI remain proposed. Preserve existing `/` health and `/api/ask` RAG routes during future changes.
 
 The frontend has a shared API client for base URL, `credentials: include`, CSRF header, JSON/FormData, timeout/cancellation, request IDs, and normalized errors. Feature API modules (auth, catalog, cart, checkout, inventory, orders, reviews, AI) use that client. TanStack Query owns remote data/cache; React local state owns transient UI; auth context owns session/user state. Clear user-scoped query data on logout/session expiry. Do not store session secrets in localStorage.
 
-Public routes cover catalog, categories, product details, vendors, and general AI questions. Buyer, seller, stocker, and admin areas use nested layouts and protected routes. Guards only improve UX; backend authorization is mandatory.
+Public catalog routes serve approved product lists/details and categories. The buyer area adds product browsing/details and a cart; cart operations require buyer authentication server-side. Seller, stocker, and admin areas use role layouts. Frontend guards only improve UX; backend authorization is mandatory.
 
 ## 8. Tax, Provider, and Operational Boundaries
 
@@ -66,7 +66,7 @@ Keep general RAG isolated and functional. Public general questions use existing 
 
 Use strict server-side validation, deny-by-default authorization, seller ownership/Stocker assignment filters, CSRF protection, exact-origin credentialed CORS, rate limits, safe errors, and audited Admin/financial actions. Payment webhooks require raw-body signature validation, event deduplication, idempotent processing, and reconciliation. Keep account/session/payment secrets and full bank details out of browser storage and logs.
 
-Testing should cover API client behavior, session restoration, protected routes, query invalidation, order/payment/inventory invariants, seller item scoping, return/refund idempotency, and AI integration. Use mocked APIs for frontend tests and an isolated backend/payment-sandbox environment for end-to-end verification.
+Testing covers API client behavior, sessions, seller/Stocker authorization, catalog, inventory, cart ownership, currency totals, price acknowledgment, inventory availability, and RAG regression behavior. Continue testing order/payment/inventory invariants, seller item scoping, return/refund idempotency, and AI integration in their implementation stages. Use mocked APIs for frontend tests and isolated backend/payment-sandbox environments for end-to-end verification.
 
 ## 11. Launch Prerequisites (Not New Architecture Decisions)
 
@@ -75,4 +75,4 @@ Testing should cover API client behavior, session restoration, protected routes,
 - Confirm the MongoDB deployment supports the transaction strategy required for checkout and financial ledger workflows.
 - Define product evidence requirements and seller return policies as operational configuration; respect applicable consumer rights.
 
-No unresolved architecture decision is recorded in this specification beyond these provider/configuration confirmations. Stage 7.2 database foundation is complete; wait for user approval before Stage 7.3.
+No unresolved architecture decision is recorded in this specification beyond these provider/configuration confirmations. Stages 7.1 through 7.6 are implemented. Marketplace validator/index changes from Stages 7.2 and 7.4–7.6 still require the scheduled marketplace initialization process before deployment; no database initialization or migration has been run here. Wait for user approval before Stage 7.7.

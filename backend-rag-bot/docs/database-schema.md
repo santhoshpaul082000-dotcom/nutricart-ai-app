@@ -20,7 +20,7 @@ The source of truth for MongoDB JSON Schema validators is `src/database/schemas.
 | `ingredients` | Normalized unique name, aliases and verification state/reviewer. |
 | `product_nutrition` | Product and optional variant reference, serving unit, typed nutrition facts and verification metadata. |
 | `product_label_evidence` | Product/variant reference, external storage key/checksum, verification state and Admin review metadata. |
-| `inventory_batches` | Seller and variant references, lot/expiry, available/reserved quantities and batch status. Use conditional atomic updates; never decrement below zero. |
+| `inventory_batches` | Seller and variant references, lot/expiry, received/available/reserved quantities, status and optimistic `version`. Use conditional atomic updates; never decrement below zero. |
 | `inventory_reservations` | Order reference, idempotency key, expiry/state and batch-level allocations. Expired records are retained for audit and release processing. |
 | `carts` | Unique buyer reference and variant/quantity lines. Checkout must re-read authoritative prices and stock. |
 | `orders` | One parent order, buyer, checkout currency/locked FX quote, totals in `checkoutCurrency`, and item snapshots. Each item represents one normal product or one combo product and carries `sellerId`, seller/buyer/tax/item currencies beside its integer minor-unit amounts, item state, stock allocation, and embedded item-level return requests. A combo is one product item with separately allocated component variant/batch stock. |
@@ -33,6 +33,8 @@ The source of truth for MongoDB JSON Schema validators is `src/database/schemas.
 | `platform_fee_settings` | Versioned scope/currency rules with basis-point commission, integer minimum fee, effective window and Admin actor. |
 | `audit_logs` | Actor/action/target, request ID, timestamp and change metadata. No TTL; financial and privileged audit history is retained. |
 | `notifications` | User reference, type/content, read state and optional resource reference. |
+
+Seller onboarding requires `seller_profiles.contact` with a contact name, email, and phone number. Logo references are scoped to the applicant's user ID; image bytes remain in object storage. The API exposes uppercase seller states (`PENDING`, `APPROVED`, `REJECTED`, `SUSPENDED`) while retaining the existing lowercase `verificationStatus` values in MongoDB. Seller and Stocker authorization requires an approved seller profile.
 
 ## Consolidations and integrity boundaries
 

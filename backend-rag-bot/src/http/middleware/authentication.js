@@ -1,6 +1,13 @@
 import { ObjectId } from "mongodb";
 import { ACCESS_COOKIE } from "../../features/auth/authTokens.js";
 
+const ROLE_PERMISSIONS = Object.freeze({
+    BUYER: new Set(["catalog:read", "cart:manage:own", "orders:read:own", "orders:cancel:own", "reviews:create:own", "ai:use"]),
+    SELLER: new Set(["seller:manage:own", "products:manage:own", "inventory:manage:own", "orders:manage:own", "reviews:read:own", "stockers:manage:own"]),
+    STOCKER: new Set(["inventory:read", "inventory:update"]),
+    ADMIN: new Set()
+});
+
 export function readCookies(header = "") {
     const cookies = {};
     for (const part of header.split(";")) {
@@ -59,11 +66,21 @@ export function requireRoles(...allowedRoles) {
 export function requirePermission(permission) {
     return (req, res, next) => {
         if (!req.user) return res.status(401).json({ type: "about:blank", title: "Unauthorized", status: 401, detail: "Authentication is required." });
-        if (req.user?.roles?.includes("ADMIN") && (req.user.permissions?.includes(permission) || req.user.permissions?.includes("*"))) {
+        const isAdmin = req.user?.roles?.includes("ADMIN");
+        const hasAdminGrant = isAdmin && (req.user.permissions?.includes(permission) || req.user.permissions?.includes("*"));
+        const hasRoleGrant = !isAdmin && req.user.roles?.some((role) => ROLE_PERMISSIONS[role]?.has(permission));
+        if (hasAdminGrant || hasRoleGrant) {
             return next();
         }
         return res.status(403).json({ type: "about:blank", title: "Forbidden", status: 403, detail: "You do not have permission to perform this action." });
     };
+}
+
+export function sellerScopedFilter(scope, field = "sellerId") {
+    if (!scope?.sellerId) throw new TypeError("A verified seller scope is required.");
+    const clauses = [{ [field]: scope.sellerId }];
+    if (scope.inventoryIds) clauses.push({ inventoryId: { $in: scope.inventoryIds } });
+    return clauses.length === 1 ? clauses[0] : { $and: clauses };
 }
 
 export function requireOwner({ ownerIdParam = "userId", adminPermission } = {}) {
@@ -92,11 +109,21 @@ export function requireSellerScope({ getDb, sellerIdParam = "sellerId", permissi
 
             if (req.user.roles.includes("ADMIN")) {
                 const granted = req.user.permissions?.includes(permission) || req.user.permissions?.includes("*");
-                if (granted) return next();
+                if (granted) {
+                    req.sellerScope = { sellerId, role: "ADMIN", inventoryIds: null };
+                    return next();
+                }
             } else if (req.user.roles.includes("SELLER")) {
-                const profile = await database.collection("seller_profiles").findOne({ userId, _id: sellerId });
-                if (profile) return next();
+                const profile = await database.collection("seller_profiles").findOne({ userId, _id: sellerId, verificationStatus: "approved" });
+                if (profile) {
+                    req.sellerScope = { sellerId, role: "SELLER", inventoryIds: null };
+                    return next();
+                }
             } else if (req.user.roles.includes("STOCKER")) {
+                const sellerProfile = await database.collection("seller_profiles").findOne({ _id: sellerId, verificationStatus: "approved" });
+                if (!sellerProfile || !permission) {
+                    return res.status(404).json({ type: "about:blank", title: "Not Found", status: 404, detail: "The requested resource was not found." });
+                }
                 const assignment = await database.collection("stocker_assignments").findOne({
                     sellerId,
                     stockerUserId: userId,
@@ -105,9 +132,11 @@ export function requireSellerScope({ getDb, sellerIdParam = "sellerId", permissi
                 });
                 if (assignment) {
                     const inventoryId = req.params[inventoryIdParam];
-                    const inventoryScope = assignment.assignedInventoryIds;
-                    if (!inventoryId || inventoryScope === undefined
-                        || inventoryScope.some((id) => String(id) === inventoryId)) return next();
+                    const inventoryScope = Array.isArray(assignment.assignedInventoryIds) ? assignment.assignedInventoryIds : [];
+                    if (!inventoryId || inventoryScope.some((id) => String(id) === inventoryId)) {
+                        req.sellerScope = { sellerId, role: "STOCKER", inventoryIds: inventoryScope };
+                        return next();
+                    }
                 }
             }
 

@@ -7,7 +7,7 @@ The HTTP API mounts authentication at `/api/auth`. Registration creates a `BUYER
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/api/auth/register` | Create a buyer account. Body: `{ "email", "password", "displayName" }`. Passwords must be 12–128 characters. |
-| `POST` | `/api/auth/login` | Verify credentials and start the user's single active session. |
+| `POST` | `/api/auth/login` | Verify credentials and start a separate active device session. |
 | `POST` | `/api/auth/refresh` | Rotate the refresh token and issue a new access token. |
 | `POST` | `/api/auth/logout` | Revoke the current session. |
 | `POST` | `/api/auth/logout-all` | Revoke all sessions and invalidate all access tokens for the user. |
@@ -24,4 +24,6 @@ The access token is an HS256 JWT with issuer, audience, subject, session ID, aut
 
 Use `requireRoles` for non-admin role checks, `requirePermission` for explicit Admin capabilities, `requireOwner` for buyer-owned resources, and `requireSellerScope` for Seller ownership or active Stocker assignment checks. Stockers need the requested assignment permission and, when the route supplies an inventory ID, the inventory must be in their assigned scope. Return resource-not-found responses for tenant-scope failures to avoid revealing another tenant's IDs.
 
-Session validator and index changes are declared in `src/database/schemas.js` and `src/database/indexes.js`. Run the existing `npm run db:init` explicitly in the intended environment to apply those changes; this implementation does not run database initialization or seed data automatically.
+Seller-scope checks require an approved seller profile; Stockers additionally need an active assignment, the requested permission, and any route-specific inventory scope. See `seller-management.md` for Stage 7.4 endpoints.
+
+Session validator and index changes are declared in `src/database/schemas.js` and `src/database/indexes.js`. Existing deployments must replace the former unique active-session index as described in `deployment-migrations.md`; this implementation does not run database initialization or seed data automatically.

@@ -8,7 +8,7 @@ export const MARKETPLACE_INDEXES = {
     sessions: [
         index("uq_sessions_token_hash", { tokenHash: 1 }, { unique: true }),
         index("ix_sessions_user", { userId: 1 }),
-        index("uq_sessions_one_active_per_user", { userId: 1 }, { unique: true, partialFilterExpression: { active: true } }),
+        index("ix_sessions_user_active_expiry", { userId: 1, active: 1, expiresAt: -1 }),
         index("ix_sessions_used_refresh_hash", { "usedRefreshTokenHashes.hash": 1 }),
         index("ttl_sessions_expiry", { expiresAt: 1 }, { expireAfterSeconds: 0 })
     ],
@@ -27,7 +27,8 @@ export const MARKETPLACE_INDEXES = {
     ],
     stocker_assignments: [
         index("uq_stocker_seller_assignment", { sellerId: 1, stockerUserId: 1 }, { unique: true }),
-        index("ix_stocker_user_status", { stockerUserId: 1, status: 1 })
+        index("ix_stocker_user_status", { stockerUserId: 1, status: 1 }),
+        index("ix_stocker_seller_status", { sellerId: 1, status: 1, createdAt: -1 })
     ],
     categories: [
         index("uq_categories_slug", { slug: 1 }, { unique: true }),
@@ -39,6 +40,9 @@ export const MARKETPLACE_INDEXES = {
         index("uq_products_seed_key", { seedKey: 1 }, { unique: true, sparse: true }),
         index("ix_products_public_catalog", { status: 1, approvalStatus: 1, categoryId: 1, createdAt: -1 }),
         index("ix_products_seller_status", { sellerId: 1, status: 1, updatedAt: -1 }),
+        index("ix_products_seller_category_updated", { sellerId: 1, categoryId: 1, updatedAt: -1 }),
+        index("ix_products_seller_brand_updated", { sellerId: 1, brand: 1, updatedAt: -1 }),
+        index("ix_products_seller_title", { sellerId: 1, title: 1 }),
         index("ix_products_pending_review", { approvalStatus: 1, submittedAt: 1 })
     ],
     product_variants: [

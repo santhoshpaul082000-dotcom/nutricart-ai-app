@@ -51,12 +51,13 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         expiresAt: date,
         usedAt: date
     }),
-    seller_profiles: validator(["userId", "companyName", "logo", "businessProfile", "countryCode", "listingCurrency", "businessTimeZone", "verificationStatus", "createdAt"], {
+    seller_profiles: validator(["userId", "companyName", "logo", "businessProfile", "contact", "countryCode", "listingCurrency", "businessTimeZone", "verificationStatus", "createdAt"], {
         userId: objectId,
         companyName: string({ minLength: 1, maxLength: 200 }),
         displayName: string(),
-        logo: { bsonType: "object", required: ["storageKey"], properties: { storageKey: string(), contentType: string(), sizeBytes: integer } },
+        logo: { bsonType: "object", required: ["storageKey", "contentType", "sizeBytes"], properties: { storageKey: string({ minLength: 1, maxLength: 500 }), contentType: { enum: ["image/png", "image/jpeg", "image/webp"] }, sizeBytes: { bsonType: ["int", "long"], minimum: 1, maximum: 2097152 } } },
         businessProfile: { bsonType: "object", required: ["legalName", "address"], properties: { legalName: string(), registrationNumber: string(), website: string(), address: { bsonType: "object", required: ["countryCode"], properties: { countryCode: string({ pattern: "^[A-Z]{2}$" }), region: string(), locality: string(), postalCode: string(), lines: { bsonType: "array", items: string() } } } } },
+        contact: { bsonType: "object", required: ["name", "email", "phone"], properties: { name: string({ minLength: 1, maxLength: 100 }), email: string({ minLength: 3, maxLength: 320 }), phone: string({ minLength: 8, maxLength: 20 }) } },
         countryCode: string({ pattern: "^[A-Z]{2}$" }),
         listingCurrency: currency,
         businessTimeZone: string(),
@@ -66,6 +67,13 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         verificationStatus: { enum: ["pending", "approved", "rejected", "suspended"] },
         approvedAt: date,
         approvedBy: objectId,
+        reviewedAt: date,
+        reviewedBy: objectId,
+        rejectedAt: date,
+        rejectionReason: string({ maxLength: 500 }),
+        suspendedAt: date,
+        suspendedBy: objectId,
+        suspensionReason: string({ maxLength: 500 }),
         returnPolicy: { bsonType: "object" }
     }),
     seller_verification_documents: validator(["sellerId", "documentType", "storageKey", "status", "uploadedBy", "createdAt"], {
@@ -107,10 +115,16 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         slug: string(),
         title: string({ minLength: 1, maxLength: 240 }),
         description: string(),
+        brand: string({ minLength: 1, maxLength: 200 }),
         productType: { enum: ["standard", "combo"] },
         status: { enum: ["draft", "pending_approval", "published", "rejected", "archived"] },
         approvalStatus: { enum: ["pending", "approved", "rejected"] },
-        ingredients: { bsonType: "array", items: { bsonType: "object", required: ["ingredientId", "position"], properties: { ingredientId: objectId, position: integer, labelName: string() } } },
+        ingredients: { bsonType: "array", minItems: 1, items: { bsonType: "object", required: ["ingredientId", "position"], properties: { ingredientId: objectId, position: integer, labelName: string() } } },
+        netQuantity: { bsonType: "object", required: ["amount", "unit"], properties: { amount: { bsonType: ["int", "long", "double", "decimal"], minimum: 0 }, unit: { enum: ["g", "kg", "ml", "l", "count"] } } },
+        servingSize: { bsonType: "object", required: ["amount", "unit"], properties: { amount: { bsonType: ["int", "long", "double", "decimal"], minimum: 0 }, unit: { enum: ["g", "ml", "count"] } } },
+        servingsPerPack: { bsonType: ["int", "long", "double", "decimal"], minimum: 0 },
+        images: { bsonType: "array", minItems: 1, maxItems: 10, items: { bsonType: "object", required: ["storageKey", "contentType", "altText", "sortOrder"], properties: { storageKey: string({ maxLength: 500 }), contentType: { enum: ["image/png", "image/jpeg", "image/webp"] }, altText: string({ minLength: 1, maxLength: 200 }), sortOrder: integer } } },
+        shelfLife: { bsonType: "object", required: ["days"], properties: { days: { bsonType: ["int", "long"], minimum: 1, maximum: 3650 }, afterOpeningDays: { bsonType: ["int", "long"], minimum: 1, maximum: 3650 }, storageInstructions: string({ maxLength: 1000 }) } },
         comboComponents: { bsonType: "array", items: { bsonType: "object", required: ["productVariantId", "quantity"], properties: { productVariantId: objectId, quantity: integer } } },
         locale: string(),
         embedding: { bsonType: "array", items: { bsonType: ["double", "int", "long"] } },
@@ -147,6 +161,11 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         variantId: objectId,
         serving: { bsonType: "object", required: ["quantity", "unit"], properties: { quantity: { bsonType: ["int", "long", "double", "decimal"] }, unit: string() } },
         facts: { bsonType: "object", required: ["energyKcal"], properties: { energyKcal: { bsonType: ["int", "long", "double", "decimal"] }, proteinGrams: { bsonType: ["int", "long", "double", "decimal"] }, carbohydrateGrams: { bsonType: ["int", "long", "double", "decimal"] }, fatGrams: { bsonType: ["int", "long", "double", "decimal"] }, sodiumMilligrams: { bsonType: ["int", "long", "double", "decimal"] } } },
+        measurementBasis: { enum: ["per_100g", "per_100ml", "per_serving"] },
+        nutrients: { bsonType: "array", minItems: 1, items: { bsonType: "object", required: ["nutrient", "amount", "unit"], properties: { nutrient: string({ minLength: 1, maxLength: 60 }), amount: { bsonType: ["int", "long", "double", "decimal"], minimum: 0 }, unit: string({ minLength: 1, maxLength: 10 }) } } },
+        verificationStatus: { enum: ["unverified", "pending", "verified", "rejected"] },
+        evidenceIds: refArray,
+        history: objectArray,
         source: string(),
         verifiedAt: date,
         verifiedBy: objectId
@@ -158,37 +177,51 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         contentType: string(),
         checksum: string(),
         evidenceType: string(),
+        sizeBytes: integer,
         status: { enum: ["pending", "verified", "rejected"] },
         submittedBy: objectId,
         reviewedBy: objectId,
         reviewedAt: date,
         rejectionReason: string()
     }),
-    inventory_batches: validator(["sellerId", "variantId", "lotCode", "availableQuantity", "reservedQuantity", "status", "createdAt"], {
+    inventory_batches: validator(["sellerId", "variantId", "lotCode", "availableQuantity", "reservedQuantity", "status", "version", "createdAt"], {
         sellerId: objectId,
         variantId: objectId,
         lotCode: string({ minLength: 1 }),
         availableQuantity: integer,
         reservedQuantity: integer,
         receivedQuantity: integer,
+        version: { bsonType: ["int", "long"], minimum: 0 },
         expiryDate: date,
         status: { enum: ["active", "depleted", "quarantined", "expired"] },
         createdBy: objectId,
         updatedBy: objectId
     }),
-    inventory_reservations: validator(["orderId", "status", "expiresAt", "allocations", "createdAt"], {
+    inventory_reservations: validator(["buyerId", "orderId", "idempotencyKey", "status", "expiresAt", "allocations", "createdAt"], {
+        buyerId: objectId,
         orderId: objectId,
         status: { enum: ["active", "confirmed", "released", "expired"] },
         idempotencyKey: string(),
         expiresAt: date,
         releasedAt: date,
         confirmedAt: date,
-        allocations: objectArray
+        allocations: { bsonType: "array", minItems: 1, items: { bsonType: "object", required: ["orderItemId", "sellerId", "variantId", "batchId", "quantity"], properties: { orderItemId: objectId, sellerId: objectId, variantId: objectId, batchId: objectId, quantity: { bsonType: ["int", "long"], minimum: 1 } } } }
     }),
     carts: validator(["buyerId", "items", "updatedAt"], {
         buyerId: objectId,
-        items: { bsonType: "array", items: { bsonType: "object", required: ["variantId", "quantity"], properties: { variantId: objectId, quantity: { bsonType: ["int", "long"], minimum: 1 }, addedAt: date } } },
-        currencyPreference: currency
+        items: { bsonType: "array", items: { bsonType: "object", required: ["variantId", "quantity"], properties: {
+            itemId: objectId,
+            productId: objectId,
+            variantId: objectId,
+            sellerId: objectId,
+            quantity: { bsonType: ["int", "long"], minimum: 1, maximum: 100 },
+            snapshotUnitPriceMinor: { bsonType: ["int", "long"], minimum: 0 },
+            snapshotCurrency: currency,
+            addedAt: date,
+            updatedAt: date
+        } } },
+        currencyPreference: currency,
+        version: { bsonType: ["int", "long"], minimum: 0 }
     }),
     orders: validator(["orderNumber", "buyerId", "status", "paymentStatus", "items", "checkoutCurrency", "createdAt"], {
         orderNumber: string(),
@@ -198,8 +231,11 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         paymentStatus: { enum: ["pending", "paid", "partially_refunded", "refunded", "failed"] },
         checkoutCurrency: currency,
         fxQuote: { bsonType: "object", properties: { rate: { bsonType: ["double", "decimal"] }, sourceCurrency: currency, targetCurrency: currency, quotedAt: date, expiresAt: date, provider: string() } },
+        fxQuotes: { bsonType: "array", items: { bsonType: "object", required: ["sourceCurrency", "targetCurrency", "rate", "quotedAt", "expiresAt", "provider"], properties: { sourceCurrency: currency, targetCurrency: currency, rate: { bsonType: ["double", "decimal"] }, quotedAt: date, expiresAt: date, provider: string() } } },
         items: { bsonType: "array", minItems: 1, items: { bsonType: "object", required: ["orderItemId", "productId", "variantId", "sellerId", "quantity", "sellerCurrency", "buyerCurrency", "taxCurrency", "itemTotalCurrency", "sellerUnitPriceMinor", "sellerFundedDiscountMinor", "buyerUnitPriceMinor", "platformFundedDiscountMinor", "taxMinor", "itemTotalMinor", "status"], properties: { orderItemId: objectId, productId: objectId, variantId: objectId, sellerId: objectId, quantity: { bsonType: ["int", "long"], minimum: 1 }, sellerCurrency: currency, buyerCurrency: currency, taxCurrency: currency, itemTotalCurrency: currency, sellerUnitPriceMinor: integer, sellerFundedDiscountMinor: integer, buyerUnitPriceMinor: integer, platformFundedDiscountMinor: integer, taxMinor: integer, itemTotalMinor: integer, status: string(), stockAllocations: objectArray, returnRequests: objectArray, titleSnapshot: string(), skuSnapshot: string() } } },
         reservationId: objectId,
+        cartVersion: { bsonType: ["int", "long"], minimum: 0 },
+        addressSnapshot: { bsonType: "object", required: ["recipientName", "phone", "addressLines", "locality", "countryCode"], properties: { recipientName: string(), phone: string(), addressLines: { bsonType: "array", minItems: 1, maxItems: 3, items: string() }, locality: string(), region: string(), postalCode: string(), countryCode: string({ pattern: "^[A-Z]{2}$" }) } },
         subtotalMinor: integer,
         taxMinor: integer,
         totalMinor: integer,

@@ -1,3 +1,3 @@
 # Backend features
 
-Marketplace domains are scaffolded here for future implementation. Add each domain's routes, controllers, services, and data access beside that feature as it is implemented. Existing RAG routes and services remain in their current modules and are mounted by the application factory.
+Marketplace domains are organized by capability. The `auth` feature implements sessions and authentication; `seller` implements onboarding, verification, dashboard summaries, and Stocker assignments; `catalog` implements seller product management and public catalog reads; `inventory` implements seller batches, permission-scoped Stocker management, and shared availability reads; `cart` implements buyer-owned persistent carts with versioned updates and current-price checks. Checkout, payment, order, review, and marketplace AI domains remain future work. Existing RAG routes and services remain in their current modules and are mounted by the application factory.

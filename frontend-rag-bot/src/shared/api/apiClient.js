@@ -19,10 +19,26 @@ function createRequestId() {
   return globalThis.crypto?.randomUUID?.() || `web-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+function readCsrfCookie() {
+  if (typeof document === "undefined") return "";
+  const cookie = document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith("nc_csrf="));
+  if (!cookie) return "";
+  const value = cookie.slice("nc_csrf=".length);
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export async function apiRequest(path, { method = "GET", body, headers = {}, signal } = {}) {
   const requestHeaders = new Headers(headers);
   const requestId = createRequestId();
   requestHeaders.set("X-Request-ID", requestId);
+  if (!["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase()) && !requestHeaders.has("X-CSRF-Token")) {
+    const csrfToken = readCsrfCookie();
+    if (csrfToken) requestHeaders.set("X-CSRF-Token", csrfToken);
+  }
   if (body !== undefined && !isFormData(body) && !requestHeaders.has("Content-Type")) {
     requestHeaders.set("Content-Type", "application/json");
   }

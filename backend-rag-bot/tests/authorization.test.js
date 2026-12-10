@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import { ObjectId } from "mongodb";
 import { after, before, test } from "node:test";
-import { requireOwner, requirePermission, requireRoles, requireSellerScope } from "../src/http/middleware/authentication.js";
+import { requireOwner, requirePermission, requireRoles, requireSellerScope, sellerScopedFilter } from "../src/http/middleware/authentication.js";
 
 const sellerAUser = new ObjectId();
 const sellerBUser = new ObjectId();
@@ -12,8 +12,8 @@ const stockerUser = new ObjectId();
 const assignedInventory = new ObjectId();
 const unassignedInventory = new ObjectId();
 const profiles = [
-    { _id: sellerA, userId: sellerAUser },
-    { _id: sellerB, userId: sellerBUser }
+    { _id: sellerA, userId: sellerAUser, verificationStatus: "approved" },
+    { _id: sellerB, userId: sellerBUser, verificationStatus: "approved" }
 ];
 const assignments = [{
     sellerId: sellerA,
@@ -50,11 +50,13 @@ before(async () => {
         req.user = identities[req.get("X-Test-Identity")];
         next();
     });
+    app.get("/buyer/catalog", requirePermission("catalog:read"), (_req, res) => res.sendStatus(204));
     app.get("/buyer/:userId", requireOwner(), (_req, res) => res.sendStatus(204));
     app.get("/admin/users", requirePermission("users:read"), (_req, res) => res.sendStatus(204));
     app.get("/admin/role-only", requireRoles("ADMIN"), (_req, res) => res.sendStatus(204));
     app.get("/admin/inventory/:sellerId", requireSellerScope({ getDb: async () => db, permission: "inventory:read:any" }), (_req, res) => res.sendStatus(204));
     app.get("/seller/:sellerId/inventory/:inventoryId", requireSellerScope({ getDb: async () => db, permission: "inventory:read", inventoryIdParam: "inventoryId" }), (_req, res) => res.sendStatus(204));
+    app.get("/seller/:sellerId/inventory", requireSellerScope({ getDb: async () => db, permission: "inventory:read" }), (req, res) => res.json(sellerScopedFilter(req.sellerScope)));
     app.get("/role/buyer", requireRoles("BUYER"), (_req, res) => res.sendStatus(204));
     server = app.listen(0);
     await new Promise((resolve) => server.once("listening", resolve));
@@ -79,6 +81,9 @@ test("seller scope blocks access to another seller tenant", async () => {
     assert.equal((await get(`/seller/${sellerA}/inventory/${assignedInventory}`, "sellerA")).status, 204);
     assert.equal((await get(`/seller/${sellerB}/inventory/${assignedInventory}`, "sellerA")).status, 404);
     assert.equal((await fetch(`${baseUrl}/seller/${sellerA}/inventory/${assignedInventory}`)).status, 401);
+    profiles[0].verificationStatus = "suspended";
+    assert.equal((await get(`/seller/${sellerA}/inventory/${assignedInventory}`, "sellerA")).status, 404);
+    profiles[0].verificationStatus = "approved";
 });
 
 test("Stocker access requires an active seller assignment, permission, and assigned inventory", async () => {
@@ -89,6 +94,19 @@ test("Stocker access requires an active seller assignment, permission, and assig
     assignments[0].assignedInventoryIds = [];
     assert.equal((await get(`/seller/${sellerA}/inventory/${assignedInventory}`, "stocker")).status, 404);
     assignments[0].assignedInventoryIds = scope;
+    profiles[0].verificationStatus = "suspended";
+    assert.equal((await get(`/seller/${sellerA}/inventory/${assignedInventory}`, "stocker")).status, 404);
+    profiles[0].verificationStatus = "approved";
+});
+
+test("seller list scopes always constrain seller and stocker inventory IDs", async () => {
+    const response = await get(`/seller/${sellerA}/inventory`, "stocker");
+    assert.equal(response.status, 200);
+    const filter = await response.json();
+    assert.deepEqual(filter.$and[0], { sellerId: sellerA.toString() });
+    assert.deepEqual(filter.$and[1], { inventoryId: { $in: [assignedInventory.toString()] } });
+    assert.equal((await get("/buyer/catalog", "buyer")).status, 204);
+    assert.equal((await get("/buyer/catalog", "adminWithoutPermission")).status, 403);
 });
 
 test("Admin routes require explicit permissions and role checks deny unauthorized users", async () => {

@@ -52,9 +52,9 @@ function requestUserAgent(req) {
     return (req.get("User-Agent") || "").slice(0, 500);
 }
 
-export function createAuthRoutes({ getDb, config, allowedOrigin }) {
+export function createAuthRoutes({ getDb, config, allowedOrigin, authService: providedAuthService }) {
     const router = express.Router();
-    const authService = createAuthService({ getDb, config });
+    const authService = providedAuthService || createAuthService({ getDb, config });
     const { requireAuth } = createAuthenticationMiddleware(authService);
     const sameOrigin = createSameOriginMiddleware(allowedOrigin);
 

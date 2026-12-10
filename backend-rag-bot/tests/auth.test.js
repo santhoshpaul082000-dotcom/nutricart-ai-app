@@ -118,11 +118,13 @@ test("logs in, validates the signed access token, and returns the current user",
     assert.equal((await request("/api/auth/me", { cookies: tampered })).status, 401);
 });
 
-test("a new login replaces the previous active session", async () => {
+test("separate logins keep their own active sessions until revoked", async () => {
     const first = cookiesFrom(await login("buyer@example.com"));
     const second = cookiesFrom(await login("buyer@example.com"));
-    assert.equal((await request("/api/auth/me", { cookies: first })).status, 401);
+    assert.equal((await request("/api/auth/me", { cookies: first })).status, 200);
     assert.equal((await request("/api/auth/me", { cookies: second })).status, 200);
+    assert.equal((await request("/api/auth/logout-all", { method: "POST", cookies: second, csrf: second[CSRF_COOKIE] })).status, 204);
+    assert.equal((await request("/api/auth/me", { cookies: first })).status, 401);
 });
 
 test("rotates refresh tokens and detects stale-token reuse", async () => {
