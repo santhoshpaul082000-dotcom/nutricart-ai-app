@@ -1,0 +1,51 @@
+
+name: NutriCart AI CI
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  pull_request:
+    branches:
+      - main
+      - dev
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install backend dependencies
+        working-directory: backend-rag-bot
+        run: npm ci
+
+      - name: Run backend tests
+        working-directory: backend-rag-bot
+        run: npm test
+
+      - name: Install frontend dependencies
+        working-directory: frontend-rag-bot
+        run: npm ci
+
+      - name: Run frontend tests
+        working-directory: frontend-rag-bot
+        run: npm test
+
+      - name: Build frontend
+        working-directory: frontend-rag-bot
+        run: npm run build
+
+      - name: Build backend Docker image
+        run: docker build -t nutricart-backend:ci ./backend-rag-bot
+
+      - name: Build frontend Docker image
+        run: docker build -t nutricart-frontend:ci ./frontend-rag-bot

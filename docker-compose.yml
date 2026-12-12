@@ -1,0 +1,24 @@
+services:
+  backend:
+    build:
+      context: ./backend-rag-bot
+      dockerfile: Dockerfile
+    image: nutricart-backend:latest
+    container_name: nutricart-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./backend-rag-bot/.env
+
+  frontend:
+    build:
+      context: ./frontend-rag-bot
+      dockerfile: Dockerfile
+    image: nutricart-frontend:latest
+    container_name: nutricart-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:3000"
+    depends_on:
+      - backend
