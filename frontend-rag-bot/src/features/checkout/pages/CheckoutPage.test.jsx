@@ -26,8 +26,8 @@ it("submits a buyer address with idempotency, displays reservation success, and 
   checkoutApi.get.mockResolvedValue(order);
   checkoutApi.cancel.mockResolvedValue({ ...order, status: "cancelled" });
   renderCheckout();
-  await screen.findByRole("heading", { name: "Checkout" });
-  await userEvent.type(screen.getByLabelText("Recipient name"), "Alex Buyer");
+  const recipientNameInput = await screen.findByLabelText("Recipient name");
+  await userEvent.type(recipientNameInput, "Alex Buyer");
   await userEvent.type(screen.getByLabelText("Phone"), "+1 555 111 2222");
   await userEvent.type(screen.getByLabelText("Address lines"), "10 Main Street");
   await userEvent.type(screen.getByLabelText("City / locality"), "Toronto");
@@ -42,7 +42,8 @@ it("submits a buyer address with idempotency, displays reservation success, and 
   expect(await screen.findByText(/Checkout reserved/)).toBeTruthy();
   expect(screen.getByText(/Payment is not enabled yet/)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Cancel checkout and release inventory" }));
-  await waitFor(() => expect(checkoutApi.cancel).toHaveBeenCalledWith("order-1"));
+  await waitFor(() => expect(checkoutApi.cancel).toHaveBeenCalled());
+  expect(checkoutApi.cancel.mock.calls[0][0]).toBe("order-1");
   expect(await screen.findByText(/cancelled/)).toBeTruthy();
 });
 
