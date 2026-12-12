@@ -5,6 +5,17 @@ const integer = { bsonType: ["int", "long"], minimum: 0 };
 const currency = string({ pattern: "^[A-Z]{3}$" });
 const refArray = { bsonType: "array", items: objectId };
 const objectArray = { bsonType: "array", items: { bsonType: "object" } };
+const productLabelSource = {
+    bsonType: "object",
+    required: ["provider", "retrievedAt"],
+    properties: {
+        provider: { enum: ["open_food_facts", "manufacturer", "seller_evidence", "seller_provided", "demo_synthetic"] },
+        sourceId: string({ maxLength: 300 }),
+        sourceUrl: string({ maxLength: 2000 }),
+        license: string({ maxLength: 200 }),
+        retrievedAt: date
+    }
+};
 
 function validator(required, properties) {
     return {
@@ -30,6 +41,21 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         authVersion: { bsonType: ["int", "long"], minimum: 0 },
         status: { enum: ["active", "pending_verification", "suspended", "closed"] },
         displayName: string(),
+        nutritionProfile: {
+            bsonType: "object",
+            required: ["nutritionGoals", "allergies", "avoidedIngredients", "foodTypePreferences", "texturePreferences", "tastePreferences", "profileCompleted", "updatedAt"],
+            properties: {
+                age: { bsonType: ["int", "long"], minimum: 1, maximum: 120 },
+                nutritionGoals: { bsonType: "array", maxItems: 6, items: { enum: ["Muscle Building", "Weight Management", "High Protein", "Daily Nutrition", "General Wellness", "Other"] } },
+                allergies: { bsonType: "array", maxItems: 50, items: string({ minLength: 1, maxLength: 100 }) },
+                avoidedIngredients: { bsonType: "array", maxItems: 50, items: string({ minLength: 1, maxLength: 100 }) },
+                foodTypePreferences: { bsonType: ["string", "null"], enum: ["Solid", "Liquid", "Both", null] },
+                texturePreferences: { bsonType: "array", maxItems: 5, items: { enum: ["Crispy", "Crunchy", "Soft", "Chewy / Biteable", "Smooth"] } },
+                tastePreferences: { bsonType: "array", maxItems: 9, items: { enum: ["Sweet", "Salty", "Spicy", "Sour", "Bitter", "Chocolate", "Fruity", "Neutral", "No Preference"] } },
+                profileCompleted: { bsonType: "bool" },
+                updatedAt: date
+            }
+        },
         locale: string(),
         countryCode: string({ pattern: "^[A-Z]{2}$" }),
         emailVerifiedAt: date
@@ -61,6 +87,7 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         countryCode: string({ pattern: "^[A-Z]{2}$" }),
         listingCurrency: currency,
         businessTimeZone: string(),
+        fssaiLicenseNumber: string({ minLength: 1, maxLength: 50 }),
         payoutCurrency: currency,
         payoutAccount: { bsonType: "object", properties: { providerAccountRef: string(), maskedAccount: string(), verificationStatus: string(), currency } },
         payoutVerificationHistory: { bsonType: "array", items: { bsonType: "object", required: ["status", "occurredAt"], properties: { status: string(), occurredAt: date, providerReference: string(), reviewedBy: objectId, failureCode: string(), maskedAccount: string() } } },
@@ -120,6 +147,44 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         status: { enum: ["draft", "pending_approval", "published", "rejected", "archived"] },
         approvalStatus: { enum: ["pending", "approved", "rejected"] },
         ingredients: { bsonType: "array", minItems: 1, items: { bsonType: "object", required: ["ingredientId", "position"], properties: { ingredientId: objectId, position: integer, labelName: string() } } },
+        ingredientLabel: {
+            bsonType: "object",
+            required: ["originalText", "entries", "source"],
+            properties: {
+                originalText: string({ maxLength: 10000 }),
+                entries: {
+                    bsonType: "array",
+                    items: {
+                        bsonType: "object",
+                        required: ["name", "normalizedName", "sourceTerm"],
+                        properties: {
+                            name: string({ minLength: 1, maxLength: 200 }),
+                            normalizedName: string({ minLength: 1, maxLength: 200 }),
+                            sourceTerm: string({ minLength: 1, maxLength: 500 })
+                        }
+                    }
+                },
+                source: productLabelSource,
+                evidenceReference: string({ maxLength: 2000 })
+            }
+        },
+        ingredientEvidenceIds: refArray,
+        ingredientStatus: { enum: ["verified", "unverified", "incomplete"] },
+        allergenStatus: { enum: ["verified", "unverified", "incomplete"] },
+        verificationSource: string({ maxLength: 2000 }),
+        verifiedAt: date,
+        verificationMethod: string({ maxLength: 100 }),
+        verificationReviewStatus: { enum: ["not_submitted", "pending", "reviewed", "rejected"] },
+        ingredientSeedState: {
+            bsonType: "object",
+            required: ["status", "attemptedAt"],
+            properties: {
+                status: { enum: ["failed"] },
+                attemptedAt: date,
+                errorCode: string({ maxLength: 100 })
+            }
+        },
+        demoData: { bsonType: "bool" },
         netQuantity: { bsonType: "object", required: ["amount", "unit"], properties: { amount: { bsonType: ["int", "long", "double", "decimal"], minimum: 0 }, unit: { enum: ["g", "kg", "ml", "l", "count"] } } },
         servingSize: { bsonType: "object", required: ["amount", "unit"], properties: { amount: { bsonType: ["int", "long", "double", "decimal"], minimum: 0 }, unit: { enum: ["g", "ml", "count"] } } },
         servingsPerPack: { bsonType: ["int", "long", "double", "decimal"], minimum: 0 },
@@ -127,6 +192,22 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         shelfLife: { bsonType: "object", required: ["days"], properties: { days: { bsonType: ["int", "long"], minimum: 1, maximum: 3650 }, afterOpeningDays: { bsonType: ["int", "long"], minimum: 1, maximum: 3650 }, storageInstructions: string({ maxLength: 1000 }) } },
         comboComponents: { bsonType: "array", items: { bsonType: "object", required: ["productVariantId", "quantity"], properties: { productVariantId: objectId, quantity: integer } } },
         locale: string(),
+        flavour: { oneOf: [string({ minLength: 1, maxLength: 100 }), { bsonType: "array", items: string({ minLength: 1, maxLength: 100 }) }] },
+        isOrganic: { bsonType: "bool" },
+        packagingType: string({ minLength: 1, maxLength: 100 }),
+        countryOfOrigin: string({ minLength: 2, maxLength: 100 }),
+        allergens: { bsonType: "array", items: { bsonType: "object", required: ["name", "status"], properties: { name: string({ minLength: 1, maxLength: 100 }), status: { enum: ["contains", "may_contain"] }, crossContaminationInfo: string({ maxLength: 500 }), sourceTerm: string({ maxLength: 500 }), sourceUrl: string({ maxLength: 2000 }) } } },
+        allergenLabel: {
+            bsonType: "object",
+            required: ["containsStatements", "mayContainStatements", "crossContactWarnings", "source"],
+            properties: {
+                containsStatements: { bsonType: "array", items: string({ maxLength: 10000 }) },
+                mayContainStatements: { bsonType: "array", items: string({ maxLength: 10000 }) },
+                crossContactWarnings: { bsonType: "array", items: string({ maxLength: 10000 }) },
+                source: productLabelSource,
+                evidenceReference: string({ maxLength: 2000 })
+            }
+        },
         embedding: { bsonType: "array", items: { bsonType: ["double", "int", "long"] } },
         embeddingModel: string(),
         embeddingUpdatedAt: date,
@@ -135,6 +216,32 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         approvedBy: objectId,
         rejectionReason: string(),
         returnPolicySnapshot: { bsonType: "object" }
+    }),
+    product_image_assets: validator(["productId", "source", "sourceFingerprint", "status", "attempts", "createdAt", "updatedAt"], {
+        productId: objectId,
+        source: { enum: ["open_food_facts", "unsplash", "pexels", "none"] },
+        sourceId: string({ maxLength: 300 }),
+        sourceUrl: string({ maxLength: 2000 }),
+        sourceFingerprint: string({ pattern: "^[a-f0-9]{64}$" }),
+        imageUrl: string({ maxLength: 2000 }),
+        storageMode: { enum: ["source_url", "supabase"] },
+        path: string({ maxLength: 500 }),
+        bucket: string({ maxLength: 100 }),
+        contentType: { enum: ["image/jpeg", "image/png", "image/webp"] },
+        sizeBytes: { bsonType: ["int", "long"], minimum: 0, maximum: 8388608 },
+        checksum: string({ pattern: "^[a-f0-9]{64}$" }),
+        altText: string({ maxLength: 200 }),
+        matchScore: { bsonType: ["double", "int", "long"], minimum: 0, maximum: 1 },
+        attribution: { bsonType: "object", properties: { creator: string(), creatorUrl: string(), sourcePage: string(), license: string() } },
+        status: { enum: ["pending", "uploaded", "source_url", "failed", "no_match"] },
+        attempts: { bsonType: ["int", "long"], minimum: 0 },
+        lastAttemptAt: date,
+        uploadedAt: date,
+        linkedAt: date,
+        storageAlreadyExisted: { bsonType: "bool" },
+        errorCode: string(),
+        createdAt: date,
+        updatedAt: date
     }),
     product_variants: validator(["productId", "sellerId", "sku", "listingCurrency", "priceMinor", "status", "createdAt"], {
         productId: objectId,
@@ -355,6 +462,25 @@ export const MARKETPLACE_COLLECTION_SCHEMAS = {
         resourceType: string(),
         resourceId: string(),
         readAt: date
+    }),
+    app_settings: validator(["key", "value", "createdAt", "updatedAt"], {
+        key: string({ minLength: 1, maxLength: 100 }),
+        value: { bsonType: "object" }
+    }),
+    ai_conversations: validator(["customerId", "title", "createdAt", "updatedAt"], {
+        customerId: objectId,
+        title: string({ minLength: 1, maxLength: 200 }),
+        summary: string({ maxLength: 12000 }),
+        summaryMessageCount: { bsonType: ["int", "long"], minimum: 0 },
+        lastMessageAt: date
+    }),
+    ai_messages: validator(["conversationId", "customerId", "role", "content", "messageType", "createdAt"], {
+        conversationId: objectId,
+        customerId: objectId,
+        role: { enum: ["user", "assistant"] },
+        content: string({ minLength: 1, maxLength: 12000 }),
+        messageType: string({ minLength: 1, maxLength: 50 }),
+        metadata: { bsonType: "object" }
     })
 };
 

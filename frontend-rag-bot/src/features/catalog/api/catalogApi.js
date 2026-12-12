@@ -1,6 +1,7 @@
 import { apiRequest } from "../../../shared/api/apiClient.js";
 
 export const catalogApi = {
+  listCategories: async (signal) => (await apiRequest("/api/catalog/categories", { signal })).categories,
   listProducts: (params = {}, signal) => {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {

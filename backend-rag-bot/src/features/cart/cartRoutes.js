@@ -16,9 +16,9 @@ function cartErrorHandler(error, req, res, next) {
     });
 }
 
-export function createBuyerCartRoutes({ getDb, authService, allowedOrigin }) {
+export function createBuyerCartRoutes({ getDb, authService, allowedOrigin, cartService }) {
     const router = express.Router();
-    const service = createCartService({ getDb });
+    const service = cartService || createCartService({ getDb });
     const { requireAuth } = createAuthenticationMiddleware(authService);
     const sameOrigin = createSameOriginMiddleware(allowedOrigin);
     router.use(requireAuth, requirePermission("cart:manage:own"), createCartRateLimit());

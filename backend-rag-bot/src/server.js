@@ -23,10 +23,17 @@ const embeddings = new GoogleGenerativeAIEmbeddings({
     model: process.env.EMBEDDING_MODEL,
     apiKey: process.env.GOOGLE_API_KEY
 });
+const createAIModel = ({ model, temperature, maxTokens }) => new ChatGoogleGenerativeAI({
+    model,
+    apiKey: process.env.GOOGLE_API_KEY,
+    temperature,
+    maxOutputTokens: maxTokens
+});
 
 const app = createApp({
     llm,
     embeddings,
+    createAIModel,
     config,
     getMarketplaceDb: connectMarketplaceDB
 });

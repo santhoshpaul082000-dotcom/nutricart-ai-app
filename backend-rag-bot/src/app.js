@@ -9,14 +9,22 @@ import { createAuthRoutes } from "./features/auth/authRoutes.js";
 import { createAuthRateLimit } from "./http/middleware/authRateLimit.js";
 import { createAuthService } from "./features/auth/authService.js";
 import { createSellerRoutes, createAdminSellerRoutes } from "./features/seller/sellerRoutes.js";
-import { createSellerProductRoutes, createPublicCatalogRoutes } from "./features/catalog/productRoutes.js";
+import { createAdminProductLabelRoutes, createSellerProductRoutes, createPublicCatalogRoutes } from "./features/catalog/productRoutes.js";
 import { createSellerInventoryRoutes, createStockerInventoryRoutes } from "./features/inventory/inventoryRoutes.js";
 import { createBuyerCartRoutes } from "./features/cart/cartRoutes.js";
+import { createCartService } from "./features/cart/cartService.js";
 import { createBuyerCheckoutRoutes } from "./features/checkout/checkoutRoutes.js";
 import { createCheckoutService } from "./features/checkout/checkoutService.js";
 import { createBuyerPaymentRoutes, createPaymentWebhookRoutes } from "./features/payments/paymentRoutes.js";
 import { createPaymentService, createRazorpayClient } from "./features/payments/paymentService.js";
 import { createSellerAnalyticsRoutes, createAdminAnalyticsRoutes } from "./features/analytics/analyticsRoutes.js";
+import { createAIConversationService } from "./features/ai/aiConversationService.js";
+import { createAIAdminSettingsRoutes, createAIRoutes } from "./features/ai/aiRoutes.js";
+import { createAIOrchestrator, AIError } from "./features/ai/aiOrchestrator.js";
+import { createAgentRegistry } from "./features/ai/agentRegistry.js";
+import { createAISettingsService } from "./features/ai/aiSettingsService.js";
+import { createAIToolRegistry } from "./features/ai/aiToolRegistry.js";
+import { createProductService } from "./features/catalog/productService.js";
 
 export function createApp({
     llm,
@@ -27,6 +35,7 @@ export function createApp({
     getMarketplaceDb,
     quoteFx,
     razorpayClient,
+    createAIModel,
     authConfig = config.auth
 } = {}) {
     const app = express();
@@ -63,15 +72,49 @@ export function createApp({
             quoteFx,
             reservationMinutes: config.inventoryReservationMinutes || 15
         });
+        const aiSettingsService = createAISettingsService({ getDb: getMarketplaceDb });
+        const aiConversationService = createAIConversationService({ getDb: getMarketplaceDb });
+        const productService = createProductService({ getDb: getMarketplaceDb });
+        const cartService = createCartService({ getDb: getMarketplaceDb });
+        const modelFactory = createAIModel || (llm
+            ? () => llm
+            : () => { throw new AIError(503, "Gemini model is not configured.", "AI_MODEL_UNAVAILABLE"); });
+        const aiOrchestrator = createAIOrchestrator({
+            settingsService: aiSettingsService,
+            conversationService: aiConversationService,
+            agentRegistry: createAgentRegistry(),
+            toolRegistry: createAIToolRegistry({
+                getDb: getMarketplaceDb,
+                checkoutService,
+                productService,
+                getNutritionProfile: authService.getCustomerNutritionProfile,
+                cartService
+            }),
+            modelFactory
+        });
+        app.use("/api/ai", createAIRoutes({
+            authService,
+            allowedOrigin: config.corsOrigin || "http://localhost:5173",
+            aiSettingsService,
+            aiConversationService,
+            aiOrchestrator
+        }));
+        app.use("/api/admin/app-settings/ai-assistant", createAIAdminSettingsRoutes({
+            authService,
+            allowedOrigin: config.corsOrigin || "http://localhost:5173",
+            aiSettingsService
+        }));
         app.locals.checkoutService = checkoutService;
         app.use("/api/seller/products", createSellerProductRoutes(sellerRouteOptions));
+        app.use("/api/admin/products", createAdminProductLabelRoutes(sellerRouteOptions));
         app.use("/api/seller/inventory", createSellerInventoryRoutes(sellerRouteOptions));
         app.use("/api/seller/analytics", createSellerAnalyticsRoutes(sellerRouteOptions));
         app.use("/api/stocker/inventory", createStockerInventoryRoutes(sellerRouteOptions));
         app.use("/api/cart", createBuyerCartRoutes({
             getDb: getMarketplaceDb,
             authService,
-            allowedOrigin: config.corsOrigin || "http://localhost:5173"
+            allowedOrigin: config.corsOrigin || "http://localhost:5173",
+            cartService
         }));
         app.use("/api/checkout", createBuyerCheckoutRoutes({
             authService,

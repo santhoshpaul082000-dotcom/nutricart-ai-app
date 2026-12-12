@@ -43,8 +43,11 @@ async function request(path, { method = "GET", body, cookies, csrf, origin = all
     return fetch(`${baseUrl}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
-async function register(email, password = "correct horse battery") {
-    return request("/api/auth/register", { method: "POST", body: { email, password, displayName: "Test Buyer" } });
+async function register(email, password = "correct horse battery", nutritionProfile) {
+    return request("/api/auth/register", {
+        method: "POST",
+        body: { email, password, displayName: "Test Buyer", ...(nutritionProfile === undefined ? {} : { nutritionProfile }) }
+    });
 }
 
 async function login(email, password = "correct horse battery") {
@@ -77,6 +80,7 @@ test("registers a buyer, stores an Argon2id hash, and rejects duplicate registra
     assert.match(stored.passwordHash, /^\$argon2id\$/);
     assert.notEqual(stored.passwordHash, "correct horse battery");
     assert.equal(await argon2.verify(stored.passwordHash, "correct horse battery"), true);
+    assert.equal(stored.nutritionProfile.profileCompleted, false);
 
     const duplicate = await register("buyer@example.com");
     assert.equal(duplicate.status, 409);
@@ -86,6 +90,78 @@ test("registers a buyer, stores an Argon2id hash, and rejects duplicate registra
         body: { email: "role-test@example.com", password: "correct horse battery", displayName: "Role Test", roles: ["ADMIN"] }
     });
     assert.deepEqual((await elevatedInput.json()).user.roles, ["BUYER"]);
+});
+
+test("registers optional nutrition preferences and lets only the signed-in customer update them", async () => {
+    const submittedProfile = {
+        age: 30,
+        nutritionGoals: ["High Protein", "Muscle Building"],
+        allergies: ["Peanuts", "Other", "Mustard"],
+        avoidedIngredients: ["mushroom"],
+        foodTypePreferences: "Solid",
+        texturePreferences: ["Crunchy"],
+        tastePreferences: ["No Preference"]
+    };
+    const registration = await register("nutrition@example.com", "correct horse battery", submittedProfile);
+    assert.equal(registration.status, 201);
+    const stored = await database.collection("users").findOne({ emailNormalized: "nutrition@example.com" });
+    assert.deepEqual(stored.nutritionProfile.allergies, ["Peanuts", "Mustard"]);
+    assert.equal(stored.nutritionProfile.profileCompleted, true);
+    assert.ok(stored.nutritionProfile.updatedAt instanceof Date);
+
+    const signedIn = await login("nutrition@example.com");
+    const cookies = cookiesFrom(signedIn);
+    const read = await request("/api/auth/nutrition-profile", { cookies });
+    assert.equal(read.status, 200);
+    assert.equal(read.headers.get("cache-control"), "no-store");
+    const readProfile = (await read.json()).nutritionProfile;
+    assert.deepEqual({ ...readProfile, updatedAt: undefined }, { ...stored.nutritionProfile, updatedAt: undefined });
+    assert.equal(readProfile.updatedAt, stored.nutritionProfile.updatedAt.toISOString());
+
+    const blocked = await request("/api/auth/nutrition-profile", {
+        method: "PATCH",
+        body: { nutritionProfile: { nutritionGoals: ["Daily Nutrition"] } },
+        cookies
+    });
+    assert.equal(blocked.status, 403);
+
+    const updated = await request("/api/auth/nutrition-profile", {
+        method: "PATCH",
+        body: { nutritionProfile: { allergies: ["None"], nutritionGoals: ["Daily Nutrition"] } },
+        cookies,
+        csrf: cookies[CSRF_COOKIE]
+    });
+    assert.equal(updated.status, 200);
+    const savedProfile = (await updated.json()).nutritionProfile;
+    assert.deepEqual(savedProfile.allergies, []);
+    assert.deepEqual(savedProfile.nutritionGoals, ["Daily Nutrition"]);
+    assert.deepEqual(savedProfile.avoidedIngredients, ["mushroom"]);
+    assert.equal(savedProfile.profileCompleted, true);
+
+    const clearedAge = await request("/api/auth/nutrition-profile", {
+        method: "PATCH",
+        body: { nutritionProfile: { age: null } },
+        cookies,
+        csrf: cookies[CSRF_COOKIE]
+    });
+    assert.equal(clearedAge.status, 200);
+    assert.equal(Object.hasOwn((await clearedAge.json()).nutritionProfile, "age"), false);
+
+    const invalid = await request("/api/auth/nutrition-profile", {
+        method: "PATCH",
+        body: { nutritionProfile: { age: 121 } },
+        cookies,
+        csrf: cookies[CSRF_COOKIE]
+    });
+    assert.equal(invalid.status, 400);
+
+    const forgedMetadata = await request("/api/auth/nutrition-profile", {
+        method: "PATCH",
+        body: { nutritionProfile: { profileCompleted: false } },
+        cookies,
+        csrf: cookies[CSRF_COOKIE]
+    });
+    assert.equal(forgedMetadata.status, 400);
 });
 
 test("rejects invalid credentials without revealing whether the account exists", async () => {

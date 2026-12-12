@@ -32,6 +32,7 @@ export function ProductDetailPage() {
         <article className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
           <p className="text-sm font-medium text-slate-600">{product.brand} · {product.seller?.companyName}</p>
           <h1 className="mt-2 text-3xl font-bold">{product.name}</h1>
+          {product.demoData && <p className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-950" role="note">DEMO DATA ONLY: ingredient and allergen labels are synthetic, not based on this product&apos;s packaging, and must not be used for real purchase or allergy-safety decisions.</p>}
           {product.description && <p className="mt-4 leading-7 text-slate-700">{product.description}</p>}
           {product.variants?.length > 1 && (
             <label className="mt-6 block text-sm font-medium text-slate-800">

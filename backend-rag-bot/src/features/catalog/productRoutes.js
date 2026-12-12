@@ -1,5 +1,5 @@
 import express from "express";
-import { createAuthenticationMiddleware, requireRoles } from "../../http/middleware/authentication.js";
+import { createAuthenticationMiddleware, requirePermission, requireRoles } from "../../http/middleware/authentication.js";
 import { createSameOriginMiddleware, csrfProtection } from "../../http/middleware/csrfProtection.js";
 import { createProductService, ProductError } from "./productService.js";
 
@@ -35,6 +35,8 @@ export function createSellerProductRoutes({ getDb, authService, allowedOrigin })
     router.post("/", sameOrigin, csrfProtection, asyncRoute(async (req, res) => res.status(201).json({ product: withProductId(await service.create(req.user.id, req.body, req.requestId)) })));
     router.get("/:productId", asyncRoute(async (req, res) => res.status(200).json({ product: withProductId(await service.detail(req.user.id, req.params.productId)) })));
     router.put("/:productId", sameOrigin, csrfProtection, asyncRoute(async (req, res) => res.status(200).json({ product: withProductId(await service.update(req.user.id, req.params.productId, req.body, req.requestId)) })));
+    router.post("/:productId/ingredient-evidence", sameOrigin, csrfProtection, asyncRoute(async (req, res) => res.status(201).json({ evidence: await service.addIngredientEvidence(req.user.id, req.params.productId, req.body, req.requestId) })));
+    router.post("/:productId/ingredient-data/submit", sameOrigin, csrfProtection, asyncRoute(async (req, res) => res.status(200).json({ submission: await service.submitIngredientData(req.user.id, req.params.productId, req.requestId) })));
     router.delete("/:productId", sameOrigin, csrfProtection, asyncRoute(async (req, res) => res.status(200).json({ product: withProductId(await service.archive(req.user.id, req.params.productId, req.requestId)) })));
     router.post("/:productId/submit", sameOrigin, csrfProtection, asyncRoute(async (req, res) => res.status(200).json({ product: withProductId(await service.submit(req.user.id, req.params.productId, req.requestId)) })));
 
@@ -47,6 +49,28 @@ export function createSellerProductRoutes({ getDb, authService, allowedOrigin })
     router.put("/:productId/nutrition", sameOrigin, csrfProtection, asyncRoute(async (req, res) => res.status(200).json({ nutrition: await service.saveNutrition(req.user.id, req.params.productId, req.body, req.requestId) })));
     router.post("/:productId/nutrition/evidence", sameOrigin, csrfProtection, asyncRoute(async (req, res) => res.status(201).json({ evidence: await service.addNutritionEvidence(req.user.id, req.params.productId, req.body, req.requestId) })));
 
+    router.use(errorHandler);
+    return router;
+}
+
+export function createAdminProductLabelRoutes({ getDb, authService, allowedOrigin }) {
+    const router = express.Router();
+    const service = createProductService({ getDb });
+    const { requireAuth } = createAuthenticationMiddleware(authService);
+    const sameOrigin = createSameOriginMiddleware(allowedOrigin);
+
+    router.use(requireAuth, requirePermission("products:verify"));
+    router.get("/ingredient-data", asyncRoute(async (req, res) => {
+        return res.status(200).json(await service.listAdminIngredientData(req.query));
+    }));
+    router.get("/:productId/ingredient-data", asyncRoute(async (req, res) => {
+        return res.status(200).json(await service.getAdminIngredientData(req.params.productId));
+    }));
+    router.post("/:productId/ingredient-data/review", sameOrigin, csrfProtection, asyncRoute(async (req, res) => {
+        return res.status(200).json({
+            review: await service.reviewAdminIngredientData(req.params.productId, req.user.id, req.body, req.requestId)
+        });
+    }));
     router.use(errorHandler);
     return router;
 }

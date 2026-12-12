@@ -94,6 +94,9 @@ function validateApplication(input, userId) {
         }
     }
 
+    const fssaiLicenseNumber = input.fssaiLicenseNumber !== undefined && input.fssaiLicenseNumber !== null && input.fssaiLicenseNumber !== ""
+        ? requiredText(input.fssaiLicenseNumber, "fssaiLicenseNumber", 50)
+        : undefined;
     return {
         companyName,
         logo: validateLogo(input.logo, userId),
@@ -112,7 +115,8 @@ function validateApplication(input, userId) {
         contact,
         countryCode,
         listingCurrency,
-        businessTimeZone
+        businessTimeZone,
+        ...(fssaiLicenseNumber ? { fssaiLicenseNumber } : {})
     };
 }
 

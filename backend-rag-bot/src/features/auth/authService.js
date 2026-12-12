@@ -5,6 +5,20 @@ import { hashToken, newOpaqueToken, signAccessToken, verifyAccessToken } from ".
 const DUMMY_PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$mz9bN2ai/nQGl8ts4Ln8Xw$BVNuC4odv2A8gG3MGHsnCZs6nkB7mxvl8Ilxutlhe2U";
 const PASSWORD_OPTIONS = { type: argon2.argon2id, memoryCost: 65_536, timeCost: 3, parallelism: 1 };
 const RECENT_ROTATION_GRACE_MS = 5_000;
+const NUTRITION_PROFILE_FIELDS = [
+    "age",
+    "nutritionGoals",
+    "allergies",
+    "avoidedIngredients",
+    "foodTypePreferences",
+    "texturePreferences",
+    "tastePreferences"
+];
+const NUTRITION_GOALS = ["Muscle Building", "Weight Management", "High Protein", "Daily Nutrition", "General Wellness", "Other"];
+const COMMON_ALLERGIES = ["Peanuts", "Tree Nuts", "Milk", "Soy", "Gluten", "Eggs", "Shellfish", "Sesame"];
+const FOOD_TYPES = ["Solid", "Liquid", "Both"];
+const TEXTURE_PREFERENCES = ["Crispy", "Crunchy", "Soft", "Chewy / Biteable", "Smooth"];
+const TASTE_PREFERENCES = ["Sweet", "Salty", "Spicy", "Sour", "Bitter", "Chocolate", "Fruity", "Neutral", "No Preference"];
 
 export class AuthError extends Error {
     constructor(status, message, code = "AUTH_ERROR") {
@@ -17,6 +31,104 @@ export class AuthError extends Error {
 
 export function normalizeEmail(email) {
     return typeof email === "string" ? email.trim().toLowerCase() : "";
+}
+
+function nutritionProfileError(field) {
+    throw new AuthError(400, `${field} is invalid.`, "INVALID_NUTRITION_PROFILE");
+}
+
+function normalizeChoiceArray(value, field, choices, maximum) {
+    if (!Array.isArray(value) || value.length > maximum) nutritionProfileError(field);
+    const choicesByName = new Map(choices.map((choice) => [choice.toLowerCase(), choice]));
+    const normalized = value.map((entry) => {
+        if (typeof entry !== "string" || !entry.trim() || entry.trim().length > 100) nutritionProfileError(field);
+        const cleaned = entry.trim();
+        const canonical = choicesByName.get(cleaned.toLowerCase());
+        if (!canonical) nutritionProfileError(field);
+        return canonical;
+    });
+    return [...new Set(normalized)];
+}
+
+function normalizeTextArray(value, field, maximum) {
+    if (!Array.isArray(value) || value.length > maximum) nutritionProfileError(field);
+    const normalized = value.map((entry) => {
+        if (typeof entry !== "string" || !entry.trim() || entry.trim().length > 100) nutritionProfileError(field);
+        return entry.trim();
+    });
+    const unique = new Map(normalized.map((entry) => [entry.toLowerCase(), entry]));
+    return [...unique.values()];
+}
+
+export function validateNutritionProfileInput(input) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) nutritionProfileError("nutritionProfile");
+    const allowed = new Set(NUTRITION_PROFILE_FIELDS);
+    const unknownField = Object.keys(input).find((field) => !allowed.has(field));
+    if (unknownField) nutritionProfileError(`nutritionProfile.${unknownField}`);
+
+    const profile = {};
+    if (Object.hasOwn(input, "age")) {
+        if (input.age !== null && (!Number.isInteger(input.age) || input.age < 1 || input.age > 120)) nutritionProfileError("age");
+        profile.age = input.age;
+    }
+    if (Object.hasOwn(input, "nutritionGoals")) {
+        profile.nutritionGoals = normalizeChoiceArray(input.nutritionGoals, "nutritionGoals", NUTRITION_GOALS, 6);
+    }
+    if (Object.hasOwn(input, "allergies")) {
+        const rawAllergies = normalizeTextArray(input.allergies, "allergies", 50);
+        const sentinels = rawAllergies.map((entry) => entry.toLowerCase());
+        if (sentinels.includes("none")) {
+            if (rawAllergies.length !== 1) nutritionProfileError("allergies");
+            profile.allergies = [];
+        } else {
+            const otherSelected = sentinels.includes("other");
+            const allergies = rawAllergies.filter((entry) => entry.toLowerCase() !== "other");
+            const knownAllergies = new Map(COMMON_ALLERGIES.map((allergy) => [allergy.toLowerCase(), allergy]));
+            profile.allergies = allergies.map((allergy) => knownAllergies.get(allergy.toLowerCase()) || allergy);
+            if (otherSelected && !profile.allergies.some((allergy) => !COMMON_ALLERGIES.includes(allergy))) {
+                nutritionProfileError("allergies");
+            }
+        }
+    }
+    if (Object.hasOwn(input, "avoidedIngredients")) {
+        profile.avoidedIngredients = normalizeTextArray(input.avoidedIngredients, "avoidedIngredients", 50);
+    }
+    if (Object.hasOwn(input, "foodTypePreferences")) {
+        if (input.foodTypePreferences === null) {
+            profile.foodTypePreferences = null;
+        } else {
+            profile.foodTypePreferences = normalizeChoiceArray([input.foodTypePreferences], "foodTypePreferences", FOOD_TYPES, 1)[0];
+        }
+    }
+    if (Object.hasOwn(input, "texturePreferences")) {
+        profile.texturePreferences = normalizeChoiceArray(input.texturePreferences, "texturePreferences", TEXTURE_PREFERENCES, 5);
+    }
+    if (Object.hasOwn(input, "tastePreferences")) {
+        profile.tastePreferences = normalizeChoiceArray(input.tastePreferences, "tastePreferences", TASTE_PREFERENCES, 9);
+        if (profile.tastePreferences.includes("No Preference") && profile.tastePreferences.length > 1) {
+            nutritionProfileError("tastePreferences");
+        }
+    }
+    return profile;
+}
+
+function defaultNutritionProfile(timestamp, profileCompleted = false) {
+    return {
+        nutritionGoals: [],
+        allergies: [],
+        avoidedIngredients: [],
+        foodTypePreferences: null,
+        texturePreferences: [],
+        tastePreferences: [],
+        profileCompleted,
+        updatedAt: timestamp
+    };
+}
+
+function editableNutritionProfile(profile) {
+    return Object.fromEntries(NUTRITION_PROFILE_FIELDS
+        .filter((field) => Object.hasOwn(profile, field))
+        .map((field) => [field, profile[field]]));
 }
 
 export function validateRegistration(input) {
@@ -33,7 +145,10 @@ export function validateRegistration(input) {
     if (displayName.length < 1 || displayName.length > 100) {
         throw new AuthError(400, "Enter a valid display name.", "INVALID_INPUT");
     }
-    return { email, password, displayName };
+    const nutritionProfile = input.nutritionProfile === undefined
+        ? undefined
+        : validateNutritionProfileInput(input.nutritionProfile);
+    return { email, password, displayName, nutritionProfile };
 }
 
 export function createAuthService({ getDb, config, now = () => new Date() }) {
@@ -51,6 +166,53 @@ export function createAuthService({ getDb, config, now = () => new Date() }) {
             permissions: user.permissions || [],
             status: user.status
         };
+    }
+
+    async function getCustomerNutritionProfile(userId) {
+        if (!ObjectId.isValid(userId)) throw new AuthError(400, "Customer ID is invalid.", "INVALID_INPUT");
+        const user = await (await db()).collection("users").findOne({
+            _id: new ObjectId(userId),
+            status: "active",
+            roles: "BUYER"
+        }, { projection: { displayName: 1, nutritionProfile: 1 } });
+        if (!user) throw new AuthError(404, "Customer profile was not found.", "PROFILE_NOT_FOUND");
+        const savedProfile = user.nutritionProfile || {};
+        const nutritionProfile = {
+            ...defaultNutritionProfile(savedProfile.updatedAt instanceof Date ? savedProfile.updatedAt : null, savedProfile.profileCompleted === true),
+            ...editableNutritionProfile(savedProfile),
+            profileCompleted: savedProfile.profileCompleted === true,
+            updatedAt: savedProfile.updatedAt instanceof Date ? savedProfile.updatedAt : null
+        };
+        return { displayName: user.displayName || "", nutritionProfile };
+    }
+
+    async function updateCustomerNutritionProfile(userId, input) {
+        if (!ObjectId.isValid(userId)) throw new AuthError(400, "Customer ID is invalid.", "INVALID_INPUT");
+        const database = await db();
+        const users = database.collection("users");
+        const id = new ObjectId(userId);
+        const user = await users.findOne(
+            { _id: id, status: "active", roles: "BUYER" },
+            { projection: { nutritionProfile: 1 } }
+        );
+        if (!user) throw new AuthError(404, "Customer profile was not found.", "PROFILE_NOT_FOUND");
+        const updatedAt = now();
+        const current = editableNutritionProfile(user.nutritionProfile || {});
+        const changes = validateNutritionProfileInput(input);
+        const nutritionProfile = {
+            ...defaultNutritionProfile(updatedAt, true),
+            ...current,
+            ...changes,
+            profileCompleted: true,
+            updatedAt
+        };
+        if (changes.age === null) delete nutritionProfile.age;
+        const result = await users.updateOne(
+            { _id: id, status: "active", roles: "BUYER" },
+            { $set: { nutritionProfile, updatedAt } }
+        );
+        if (result.matchedCount !== 1) throw new AuthError(409, "The customer profile changed. Please retry.", "PROFILE_CHANGED");
+        return nutritionProfile;
     }
 
     async function createSession(database, user, userAgent = "") {
@@ -89,7 +251,7 @@ export function createAuthService({ getDb, config, now = () => new Date() }) {
     }
 
     async function register(input) {
-        const { email, password, displayName } = validateRegistration(input);
+        const { email, password, displayName, nutritionProfile: nutritionProfileInput } = validateRegistration(input);
         const database = await db();
         const users = database.collection("users");
         const timestamp = now();
@@ -101,6 +263,10 @@ export function createAuthService({ getDb, config, now = () => new Date() }) {
             authVersion: 0,
             status: "active",
             displayName,
+            nutritionProfile: {
+                ...defaultNutritionProfile(timestamp, nutritionProfileInput !== undefined),
+                ...Object.fromEntries(Object.entries(nutritionProfileInput || {}).filter(([field, value]) => field !== "age" || value !== null))
+            },
             createdAt: timestamp,
             updatedAt: timestamp
         };
@@ -246,5 +412,15 @@ export function createAuthService({ getDb, config, now = () => new Date() }) {
         );
     }
 
-    return { register, login, refresh, authenticate, logout, logoutAll, changePassword };
+    return {
+        register,
+        login,
+        refresh,
+        authenticate,
+        logout,
+        logoutAll,
+        changePassword,
+        getCustomerNutritionProfile,
+        updateCustomerNutritionProfile
+    };
 }

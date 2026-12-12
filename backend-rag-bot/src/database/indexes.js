@@ -45,6 +45,11 @@ export const MARKETPLACE_INDEXES = {
         index("ix_products_seller_title", { sellerId: 1, title: 1 }),
         index("ix_products_pending_review", { approvalStatus: 1, submittedAt: 1 })
     ],
+    product_image_assets: [
+        index("uq_product_image_source_fingerprint", { productId: 1, sourceFingerprint: 1 }, { unique: true }),
+        index("ix_product_image_seed_status", { status: 1, updatedAt: 1 }),
+        index("ix_product_image_product_status", { productId: 1, status: 1, updatedAt: -1 })
+    ],
     product_variants: [
         index("uq_variant_seller_sku", { sellerId: 1, sku: 1 }, { unique: true }),
         index("ix_variants_product_status", { productId: 1, status: 1 })
@@ -54,7 +59,7 @@ export const MARKETPLACE_INDEXES = {
         index("ix_ingredients_verification", { verificationStatus: 1, normalizedName: 1 })
     ],
     product_nutrition: [
-        index("uq_nutrition_product_level", { productId: 1 }, { unique: true, partialFilterExpression: { variantId: { $exists: false } } }),
+        index("uq_nutrition_product_level", { productId: 1 }, { unique: true, partialFilterExpression: { variantId: null } }),
         index("uq_nutrition_variant_level", { variantId: 1 }, { unique: true, partialFilterExpression: { variantId: { $type: "objectId" } } })
     ],
     product_label_evidence: [
@@ -126,5 +131,14 @@ export const MARKETPLACE_INDEXES = {
     notifications: [
         index("ix_notifications_user_status", { userId: 1, status: 1, createdAt: -1 }),
         index("ix_notifications_user_resource", { userId: 1, resourceType: 1, resourceId: 1 })
+    ],
+    app_settings: [
+        index("uq_app_settings_key", { key: 1 }, { unique: true })
+    ],
+    ai_conversations: [
+        index("ix_ai_conversations_customer_updated", { customerId: 1, updatedAt: -1, _id: -1 })
+    ],
+    ai_messages: [
+        index("ix_ai_messages_conversation_created", { customerId: 1, conversationId: 1, createdAt: 1, _id: 1 })
     ]
 };

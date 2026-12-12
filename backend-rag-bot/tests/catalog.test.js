@@ -53,6 +53,10 @@ async function createAccount(key, email, role) {
         sellers[key] = new ObjectId();
         await db.collection("seller_profiles").insertOne({ _id: sellers[key], userId: new ObjectId(accounts[key].id), companyName: key, verificationStatus: "approved", listingCurrency: "INR" });
         await db.collection("users").updateOne({ _id: new ObjectId(accounts[key].id) }, { $addToSet: { roles: "SELLER" } });
+    } else if (role === "ADMIN") {
+        await db.collection("users").updateOne({ _id: new ObjectId(accounts[key].id) }, {
+            $set: { roles: ["ADMIN"], permissions: key === "admin" ? ["products:verify"] : [] }
+        });
     }
 }
 
@@ -89,6 +93,8 @@ before(async () => {
     await createAccount("sellerA", "catalog-seller-a@example.com", "SELLER");
     await createAccount("sellerB", "catalog-seller-b@example.com", "SELLER");
     await createAccount("buyer", "catalog-buyer@example.com", "BUYER");
+    await createAccount("admin", "catalog-admin@example.com", "ADMIN");
+    await createAccount("adminNoGrant", "catalog-admin-no-grant@example.com", "ADMIN");
     for (const key of Object.keys(accounts)) await signIn(key);
 
     categories.snacks = new ObjectId();
@@ -147,6 +153,68 @@ test("prevents cross-seller product reads, updates, deletes, and variant access"
         method: "PUT", body: { sku: "HACKED", priceMinor: 100 }, cookies: accounts.sellerB.cookies
     });
     assert.equal(foreign.status, 404);
+});
+
+test("seller label evidence requires owner scope and admin verification requires explicit permission", async () => {
+    const updated = await call(`/api/seller/products/${products.primary}`, {
+        method: "PUT",
+        body: productBody(sellers.sellerA, {
+            ingredientLabelText: "Oats, honey",
+            allergens: [
+                { name: "Milk", status: "contains" },
+                { name: "Peanuts", status: "may_contain", crossContaminationInfo: "Made on shared equipment." }
+            ]
+        }),
+        cookies: accounts.sellerA.cookies
+    });
+    assert.equal(updated.status, 200);
+    const updatedProduct = (await updated.json()).product;
+    assert.equal(updatedProduct.ingredientStatus, "unverified");
+    assert.equal(updatedProduct.allergenStatus, "unverified");
+    assert.equal(updatedProduct.ingredientLabel.originalText, "Oats, honey");
+
+    const evidenceBody = {
+        storageKey: `product-evidence/${sellers.sellerA}/${products.primary}/ingredients.png`,
+        contentType: "image/png",
+        checksum: "b".repeat(64),
+        sizeBytes: 2048
+    };
+    const wrongOwner = await call(`/api/seller/products/${products.primary}/ingredient-evidence`, {
+        method: "POST",
+        body: { ...evidenceBody, storageKey: `product-evidence/${sellers.sellerB}/${products.primary}/ingredients.png` },
+        cookies: accounts.sellerA.cookies
+    });
+    assert.equal(wrongOwner.status, 400);
+
+    const evidenceResponse = await call(`/api/seller/products/${products.primary}/ingredient-evidence`, {
+        method: "POST", body: evidenceBody, cookies: accounts.sellerA.cookies
+    });
+    assert.equal(evidenceResponse.status, 201);
+    const submitted = await call(`/api/seller/products/${products.primary}/ingredient-data/submit`, {
+        method: "POST", body: {}, cookies: accounts.sellerA.cookies
+    });
+    assert.equal((await submitted.json()).submission.verificationReviewStatus, "pending");
+
+    assert.equal((await call(`/api/admin/products/${products.primary}/ingredient-data`, { cookies: accounts.buyer.cookies })).status, 403);
+    assert.equal((await call(`/api/admin/products/${products.primary}/ingredient-data`, { cookies: accounts.adminNoGrant.cookies })).status, 403);
+    const queue = await call("/api/admin/products/ingredient-data", { cookies: accounts.admin.cookies });
+    assert.equal(queue.status, 200);
+    assert.equal((await queue.json()).items[0].verificationReviewStatus, "pending");
+    const review = await call(`/api/admin/products/${products.primary}/ingredient-data/review`, {
+        method: "POST",
+        body: {
+            ingredientStatus: "verified",
+            allergenStatus: "verified",
+            verificationMethod: "packaging_review"
+        },
+        cookies: accounts.admin.cookies
+    });
+    assert.equal(review.status, 200);
+    assert.equal((await review.json()).review.ingredientStatus, "verified");
+    const sellerDetail = await call(`/api/seller/products/${products.primary}`, { cookies: accounts.sellerA.cookies });
+    const reviewedProduct = (await sellerDetail.json()).product;
+    assert.equal(reviewedProduct.allergenStatus, "verified");
+    assert.equal(reviewedProduct.ingredientEvidence[0].status, "verified");
 });
 
 test("validates seller SKUs, category ownership, dynamic nutrients, units, and nutrition evidence", async () => {

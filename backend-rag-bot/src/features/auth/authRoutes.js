@@ -90,6 +90,16 @@ export function createAuthRoutes({ getDb, config, allowedOrigin, authService: pr
 
     router.get("/me", requireAuth, (req, res) => res.status(200).json({ user: req.user }));
 
+    router.get("/nutrition-profile", requireAuth, asyncRoute(async (req, res) => {
+        const { nutritionProfile } = await authService.getCustomerNutritionProfile(req.user.id);
+        return res.set("Cache-Control", "no-store").status(200).json({ nutritionProfile });
+    }));
+
+    router.patch("/nutrition-profile", sameOrigin, csrfProtection, requireAuth, asyncRoute(async (req, res) => {
+        const nutritionProfile = await authService.updateCustomerNutritionProfile(req.user.id, req.body?.nutritionProfile);
+        return res.set("Cache-Control", "no-store").status(200).json({ nutritionProfile });
+    }));
+
     router.post("/change-password", sameOrigin, csrfProtection, requireAuth, asyncRoute(async (req, res) => {
         const { currentPassword, newPassword } = req.body || {};
         await authService.changePassword(req.user.id, currentPassword, newPassword);

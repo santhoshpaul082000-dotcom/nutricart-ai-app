@@ -56,9 +56,9 @@ test("initializes the marketplace schemas and indexes idempotently without touch
 
     const second = await initializeMarketplaceDatabase(db);
 
-    assert.equal(first.collections, 25);
+    assert.equal(first.collections, 29);
     assert.deepEqual(second, first);
-    assert.equal(db.collections.size, 25);
+    assert.equal(db.collections.size, 29);
     assert.deepEqual([...db.collections.keys()].sort(), createdNames);
     assert.deepEqual([...db.collections.values()].map((collection) => collection.indexes.size), firstIndexCounts);
     assert.equal(db.collections.has("rag_collection"), false);
@@ -77,6 +77,14 @@ test("declares unique constraints and validator requirements for identity and mo
     assert.deepEqual(MARKETPLACE_COLLECTION_SCHEMAS.carts.$jsonSchema.required.includes("buyerId"), true);
     assert.ok(MARKETPLACE_COLLECTION_SCHEMAS.carts.$jsonSchema.properties.items.items.properties.itemId);
     assert.ok(MARKETPLACE_COLLECTION_SCHEMAS.carts.$jsonSchema.properties.version);
+    assert.ok(MARKETPLACE_COLLECTION_SCHEMAS.product_image_assets.$jsonSchema.required.includes("sourceFingerprint"));
+    assert.ok(MARKETPLACE_COLLECTION_SCHEMAS.users.$jsonSchema.properties.nutritionProfile.properties.allergies);
+    assert.ok(MARKETPLACE_COLLECTION_SCHEMAS.users.$jsonSchema.properties.nutritionProfile.properties.updatedAt);
+    assert.ok(MARKETPLACE_COLLECTION_SCHEMAS.products.$jsonSchema.properties.ingredientLabel.properties.entries);
+    assert.deepEqual(MARKETPLACE_COLLECTION_SCHEMAS.products.$jsonSchema.properties.ingredientStatus.enum, ["verified", "unverified", "incomplete"]);
+    assert.deepEqual(MARKETPLACE_COLLECTION_SCHEMAS.products.$jsonSchema.properties.allergenStatus.enum, ["verified", "unverified", "incomplete"]);
+    assert.ok(MARKETPLACE_COLLECTION_SCHEMAS.products.$jsonSchema.properties.ingredientEvidenceIds);
+    assert.equal(MARKETPLACE_INDEXES.product_image_assets.find((entry) => entry.name === "uq_product_image_source_fingerprint").unique, true);
     assert.equal(MARKETPLACE_INDEXES.carts.find((entry) => entry.name === "uq_cart_buyer").unique, true);
     assert.deepEqual(MARKETPLACE_COLLECTION_SCHEMAS.seller_monthly_statements.$jsonSchema.required.includes("currency"), true);
     assert.deepEqual(MARKETPLACE_COLLECTION_SCHEMAS.seller_payouts.$jsonSchema.required.includes("sourceCurrency"), true);
@@ -85,6 +93,10 @@ test("declares unique constraints and validator requirements for identity and mo
     assert.ok(MARKETPLACE_INDEXES.sessions.find((entry) => entry.name === "ix_sessions_user_active_expiry"));
     assert.ok(MARKETPLACE_COLLECTION_SCHEMAS.sessions.$jsonSchema.properties.usedRefreshTokenHashes);
     assert.ok(MARKETPLACE_COLLECTION_SCHEMAS.seller_profiles.$jsonSchema.required.includes("contact"));
+    assert.deepEqual(MARKETPLACE_COLLECTION_SCHEMAS.ai_conversations.$jsonSchema.required.includes("customerId"), true);
+    assert.deepEqual(MARKETPLACE_COLLECTION_SCHEMAS.ai_messages.$jsonSchema.required.includes("conversationId"), true);
+    assert.equal(MARKETPLACE_INDEXES.app_settings.find((entry) => entry.name === "uq_app_settings_key").unique, true);
+    assert.ok(MARKETPLACE_INDEXES.ai_messages.find((entry) => entry.name === "ix_ai_messages_conversation_created"));
     assert.equal(MARKETPLACE_INDEXES.stocker_assignments.some((entry) => entry.name === "ix_stocker_seller_status"), true);
     assert.equal(MARKETPLACE_INDEXES.seller_ledger.some((entry) => "expireAfterSeconds" in entry), false);
     assert.equal(MARKETPLACE_INDEXES.audit_logs.some((entry) => "expireAfterSeconds" in entry), false);

@@ -128,7 +128,7 @@ async function validateIngredients(database, ingredients) {
     }));
 }
 
-async function validateProductFields(database, sellerId, input) {
+async function validateProductFields(database, sellerId, input, { currentAllergens = [] } = {}) {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new ProductError(400, "Product details are required.", "INVALID_INPUT");
     const categoryId = validObjectId(input.categoryId, "categoryId");
     const category = await database.collection("categories").findOne({ _id: categoryId, status: "active" });
@@ -149,6 +149,68 @@ async function validateProductFields(database, sellerId, input) {
     if (!["per_100g", "per_100ml", "per_serving"].includes(input.measurementBasis)) {
         throw new ProductError(400, "measurementBasis must be per_100g, per_100ml, or per_serving.", "INVALID_MEASUREMENT_BASIS");
     }
+function validateFlavour(flavour) {
+    if (flavour === undefined || flavour === null) return undefined;
+    if (typeof flavour === "string") {
+        const trimmed = flavour.trim();
+        if (!trimmed || trimmed.length > 100) throw new ProductError(400, "flavour must be 1-100 characters.", "INVALID_FLAVOUR");
+        return trimmed;
+    }
+    if (Array.isArray(flavour)) {
+        return flavour.map((f) => {
+            if (typeof f !== "string" || !f.trim() || f.trim().length > 100) {
+                throw new ProductError(400, "Each flavour must be 1-100 characters.", "INVALID_FLAVOUR");
+            }
+            return f.trim();
+        });
+    }
+    throw new ProductError(400, "flavour must be a string or array of strings.", "INVALID_FLAVOUR");
+}
+
+function validateAllergens(allergens) {
+    if (!Array.isArray(allergens)) {
+        throw new ProductError(400, "Allergen declarations array is required.", "INVALID_ALLERGENS");
+    }
+    return allergens.map((entry) => {
+        const name = typeof entry?.name === "string" ? entry.name.trim() : "";
+        const status = entry?.status;
+        if (!name || name.length > 100) throw new ProductError(400, "Allergen name is required.", "INVALID_ALLERGENS");
+        if (!["contains", "may_contain"].includes(status)) {
+            throw new ProductError(400, "Allergen status must be contains or may_contain.", "INVALID_ALLERGENS");
+        }
+        const crossContaminationInfo = typeof entry?.crossContaminationInfo === "string"
+            ? entry.crossContaminationInfo.trim().slice(0, 500)
+            : undefined;
+        const sourceTerm = typeof entry?.sourceTerm === "string" && entry.sourceTerm.trim()
+            ? entry.sourceTerm.trim().slice(0, 500)
+            : name;
+        const sourceUrl = typeof entry?.sourceUrl === "string" && entry.sourceUrl.trim()
+            ? entry.sourceUrl.trim().slice(0, 2000)
+            : undefined;
+        return {
+            name,
+            status,
+            sourceTerm,
+            ...(sourceUrl ? { sourceUrl } : {}),
+            ...(crossContaminationInfo ? { crossContaminationInfo } : {})
+        };
+    });
+}
+
+    if (input.isOrganic !== undefined && typeof input.isOrganic !== "boolean") {
+        throw new ProductError(400, "isOrganic must be a boolean.", "INVALID_IS_ORGANIC");
+    }
+    const packagingType = input.packagingType !== undefined
+        ? (typeof input.packagingType === "string" && input.packagingType.trim() ? input.packagingType.trim().slice(0, 100) : (() => { throw new ProductError(400, "packagingType must be a non-empty string.", "INVALID_PACKAGING_TYPE"); })())
+        : undefined;
+    const countryOfOrigin = input.countryOfOrigin !== undefined
+        ? (typeof input.countryOfOrigin === "string" && input.countryOfOrigin.trim().length >= 2 ? input.countryOfOrigin.trim().slice(0, 100) : (() => { throw new ProductError(400, "countryOfOrigin must be at least 2 characters.", "INVALID_COUNTRY_OF_ORIGIN"); })())
+        : undefined;
+    const flavour = validateFlavour(input.flavour);
+    const allergens = validateAllergens(input.allergens === undefined ? currentAllergens : input.allergens);
+    const ingredientLabelText = input.ingredientLabelText === undefined
+        ? undefined
+        : text(input.ingredientLabelText, "ingredientLabelText", { min: 0, max: 10000 });
     return {
         title: name,
         description,
@@ -156,7 +218,13 @@ async function validateProductFields(database, sellerId, input) {
         categoryId,
         productType: "standard",
         locale: typeof input.locale === "string" ? input.locale.trim().slice(0, 20) : "en",
+        isOrganic: input.isOrganic ?? false,
+        ...(flavour !== undefined ? { flavour } : {}),
+        ...(packagingType !== undefined ? { packagingType } : {}),
+        ...(countryOfOrigin !== undefined ? { countryOfOrigin } : {}),
+        allergens,
         ingredients: await validateIngredients(database, input.ingredients),
+        ...(ingredientLabelText !== undefined ? { ingredientLabelText } : {}),
         netQuantity,
         servingSize,
         servingsPerPack,
@@ -164,6 +232,41 @@ async function validateProductFields(database, sellerId, input) {
         images: validateImages(input.images, sellerId),
         shelfLife: validateShelfLife(input.shelfLife)
     };
+}
+
+function normalizedIngredientName(value) {
+    return String(value || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+}
+
+function sellerIngredientLabel(originalText, ingredients, timestamp) {
+    return {
+        originalText,
+        entries: ingredients.map((ingredient) => ({
+            name: ingredient.labelName,
+            normalizedName: normalizedIngredientName(ingredient.labelName),
+            sourceTerm: ingredient.labelName
+        })),
+        source: { provider: "seller_provided", retrievedAt: timestamp }
+    };
+}
+
+function sellerAllergenLabel(allergens, timestamp) {
+    return {
+        containsStatements: allergens.filter((entry) => entry.status === "contains").map((entry) => entry.sourceTerm || entry.name),
+        mayContainStatements: allergens.filter((entry) => entry.status === "may_contain").map((entry) => entry.sourceTerm || entry.name),
+        crossContactWarnings: allergens.map((entry) => entry.crossContaminationInfo).filter(Boolean),
+        source: { provider: "seller_provided", retrievedAt: timestamp }
+    };
+}
+
+function sameAllergenDeclarations(current, next) {
+    const projection = (entries) => (Array.isArray(entries) ? entries : []).map((entry) => ({
+        name: entry.name,
+        status: entry.status,
+        crossContaminationInfo: entry.crossContaminationInfo || ""
+    }));
+    return JSON.stringify(projection(current)) === JSON.stringify(projection(next));
 }
 
 function createSlug(name, productId) {
@@ -235,6 +338,16 @@ function projectPublicProduct(product) {
         brand: product.brand,
         categoryId: String(product.categoryId),
         ingredients: product.ingredients,
+        ingredientLabel: product.ingredientLabel ?? null,
+        ingredientStatus: product.ingredientStatus || (product.ingredients?.length ? "unverified" : "incomplete"),
+        allergens: Array.isArray(product.allergens) ? product.allergens : null,
+        allergenLabel: product.allergenLabel ?? null,
+        allergenStatus: product.allergenStatus || (product.allergens?.length ? "unverified" : "incomplete"),
+        demoData: product.demoData === true,
+        verificationSource: product.verificationSource ?? null,
+        verifiedAt: product.verifiedAt ?? null,
+        verificationMethod: product.verificationMethod ?? null,
+        flavour: product.flavour ?? null,
         netQuantity: product.netQuantity,
         servingSize: product.servingSize,
         servingsPerPack: product.servingsPerPack,
@@ -271,13 +384,19 @@ export function createProductService({ getDb, now = () => new Date() }) {
     async function create(userId, input, requestId) {
         const { database, sellerId } = await sellerContext(userId);
         const fields = await validateProductFields(database, sellerId, input);
+        const { ingredientLabelText, ...productFields } = fields;
         const timestamp = now();
         const productId = new ObjectId();
         const product = {
             _id: productId,
             sellerId,
-            ...fields,
-            slug: createSlug(fields.title, productId),
+            ...productFields,
+            ...(ingredientLabelText !== undefined ? { ingredientLabel: sellerIngredientLabel(ingredientLabelText, fields.ingredients, timestamp) } : {}),
+            allergenLabel: sellerAllergenLabel(fields.allergens, timestamp),
+            ingredientStatus: fields.ingredients.length ? "unverified" : "incomplete",
+            allergenStatus: fields.allergens.length ? "unverified" : "incomplete",
+            verificationReviewStatus: "not_submitted",
+            slug: createSlug(productFields.title, productId),
             status: "draft",
             approvalStatus: "pending",
             createdAt: timestamp,
@@ -323,22 +442,212 @@ export function createProductService({ getDb, now = () => new Date() }) {
         ]);
         let evidence = [];
         if (nutrition?.evidenceIds?.length) evidence = await database.collection("product_label_evidence").find({ _id: { $in: nutrition.evidenceIds }, productId: product._id }).toArray();
-        return { ...product, variants, nutrition, nutritionEvidence: evidence };
+        const ingredientEvidence = product.ingredientEvidenceIds?.length
+            ? await database.collection("product_label_evidence").find({
+                _id: { $in: product.ingredientEvidenceIds },
+                productId: product._id,
+                evidenceType: "ingredient_label"
+            }).toArray()
+            : [];
+        return { ...product, variants, nutrition, nutritionEvidence: evidence, ingredientEvidence };
     }
 
     async function update(userId, productIdValue, input, requestId) {
         const { database, sellerId } = await sellerContext(userId);
         const product = await ownedProduct(database, sellerId, productIdValue);
         if (product.status === "archived") throw new ProductError(409, "Archived products cannot be edited.", "PRODUCT_ARCHIVED");
-        const fields = await validateProductFields(database, sellerId, input);
+        const fields = await validateProductFields(database, sellerId, input, { currentAllergens: product.allergens || [] });
+        const { ingredientLabelText, ...productFields } = fields;
+        const ingredientDataChanged = JSON.stringify(product.ingredients || []) !== JSON.stringify(productFields.ingredients)
+            || (ingredientLabelText !== undefined && ingredientLabelText !== product.ingredientLabel?.originalText);
+        const allergenDataChanged = !sameAllergenDeclarations(product.allergens, productFields.allergens);
         const timestamp = now();
+        const set = {
+            ...productFields,
+            status: "draft",
+            approvalStatus: "pending",
+            updatedAt: timestamp
+        };
+        if (!allergenDataChanged) delete set.allergens;
+        const unset = { submittedAt: "", approvedAt: "", approvedBy: "", rejectionReason: "" };
+        if (ingredientDataChanged) set.ingredientLabel = sellerIngredientLabel(ingredientLabelText ?? "", productFields.ingredients, timestamp);
+        if (allergenDataChanged) {
+            set.allergenLabel = sellerAllergenLabel(productFields.allergens, timestamp);
+        }
+        if (ingredientDataChanged || allergenDataChanged) {
+            set.ingredientStatus = productFields.ingredients.length ? "unverified" : "incomplete";
+            set.allergenStatus = productFields.allergens.length ? "unverified" : "incomplete";
+            set.verificationReviewStatus = "not_submitted";
+            unset.verifiedAt = "";
+            unset.verifiedBy = "";
+            unset.verificationSource = "";
+            unset.verificationMethod = "";
+        }
         const result = await database.collection("products").updateOne(
             { _id: product._id, sellerId, status: { $ne: "archived" } },
-            { $set: { ...fields, status: "draft", approvalStatus: "pending", updatedAt: timestamp }, $unset: { submittedAt: "", approvedAt: "", approvedBy: "", rejectionReason: "" } }
+            { $set: set, $unset: unset }
         );
         if (result.modifiedCount !== 1) throw new ProductError(409, "Product changed during this request.", "PRODUCT_STATE_CONFLICT");
         await audit(database, userId, requestId, "product.updated", product._id, [{ field: "status", from: product.status, to: "draft" }]);
-        return { ...product, ...fields, status: "draft", approvalStatus: "pending", updatedAt: timestamp };
+        return { ...product, ...set, ...((ingredientDataChanged || allergenDataChanged) ? { verifiedAt: undefined, verifiedBy: undefined, verificationSource: undefined, verificationMethod: undefined } : {}) };
+    }
+
+    async function addIngredientEvidence(userId, productIdValue, input, requestId) {
+        const { database, sellerId } = await sellerContext(userId);
+        const product = await ownedProduct(database, sellerId, productIdValue);
+        if (product.status === "archived") throw new ProductError(409, "Archived products cannot receive evidence.", "PRODUCT_ARCHIVED");
+        const prefix = `product-evidence/${sellerId}/${product._id}/`;
+        if (!input || !safeStorageKey(input.storageKey, prefix) || !EVIDENCE_TYPES.has(input.contentType)) {
+            throw new ProductError(400, "Evidence must use a seller- and product-scoped image or PDF reference.", "INVALID_EVIDENCE");
+        }
+        if (typeof input.checksum !== "string" || !/^[a-fA-F0-9]{64}$/.test(input.checksum)) {
+            throw new ProductError(400, "Evidence checksum must be a SHA-256 hex digest.", "INVALID_EVIDENCE");
+        }
+        if (!Number.isSafeInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > 10 * 1024 * 1024) {
+            throw new ProductError(400, "Evidence must be no larger than 10 MB.", "INVALID_EVIDENCE");
+        }
+        const timestamp = now();
+        const evidence = {
+            productId: product._id,
+            storageKey: input.storageKey,
+            contentType: input.contentType,
+            checksum: input.checksum.toLowerCase(),
+            evidenceType: "ingredient_label",
+            sizeBytes: input.sizeBytes,
+            status: "pending",
+            submittedBy: new ObjectId(userId),
+            createdAt: timestamp
+        };
+        try {
+            const inserted = await database.collection("product_label_evidence").insertOne(evidence);
+            evidence._id = inserted.insertedId;
+        } catch (error) {
+            if (error?.code === 11000) throw new ProductError(409, "This evidence storage reference is already in use.", "EVIDENCE_EXISTS");
+            throw error;
+        }
+        await database.collection("products").updateOne({ _id: product._id, sellerId }, {
+            $addToSet: { ingredientEvidenceIds: evidence._id },
+            $set: { verificationReviewStatus: "pending", updatedAt: timestamp }
+        });
+        await audit(database, userId, requestId, "product.ingredient_evidence_submitted", product._id, [{ field: "evidence", to: "ingredient_label" }]);
+        return evidence;
+    }
+
+    async function submitIngredientData(userId, productIdValue, requestId) {
+        const { database, sellerId } = await sellerContext(userId);
+        const product = await ownedProduct(database, sellerId, productIdValue);
+        if (product.status === "archived") throw new ProductError(409, "Archived products cannot be submitted for label verification.", "PRODUCT_ARCHIVED");
+        if (!product.ingredientEvidenceIds?.length) {
+            throw new ProductError(409, "Upload ingredient-label evidence before submitting this data for verification.", "INGREDIENT_EVIDENCE_REQUIRED");
+        }
+        const timestamp = now();
+        await database.collection("products").updateOne({ _id: product._id, sellerId }, {
+            $set: { verificationReviewStatus: "pending", updatedAt: timestamp }
+        });
+        await audit(database, userId, requestId, "product.ingredient_data_submitted", product._id, [{ field: "verificationReviewStatus", to: "pending" }]);
+        return { id: String(product._id), verificationReviewStatus: "pending" };
+    }
+
+    async function getAdminIngredientData(productIdValue) {
+        if (!ObjectId.isValid(productIdValue)) throw new ProductError(404, "Product not found.", "PRODUCT_NOT_FOUND");
+        const database = await db();
+        const product = await database.collection("products").findOne({ _id: new ObjectId(productIdValue) });
+        if (!product) throw new ProductError(404, "Product not found.", "PRODUCT_NOT_FOUND");
+        const evidence = await database.collection("product_label_evidence").find({
+            productId: product._id,
+            evidenceType: "ingredient_label"
+        }).sort({ createdAt: -1 }).toArray();
+        return { product, evidence };
+    }
+
+    async function listAdminIngredientData(query = {}) {
+        const database = await db();
+        const pagination = normalizeListingQuery(query);
+        const status = query.status || "pending";
+        if (!["pending", "reviewed", "rejected", "not_submitted"].includes(status)) {
+            throw new ProductError(400, "Invalid ingredient review status.", "INVALID_REVIEW_STATUS");
+        }
+        const filter = { verificationReviewStatus: status };
+        const [items, total] = await Promise.all([
+            database.collection("products").find(filter).sort({ updatedAt: -1, _id: 1 })
+                .skip(pagination.skip).limit(pagination.limit).toArray(),
+            database.collection("products").countDocuments(filter)
+        ]);
+        return { items, page: pagination.page, limit: pagination.limit, total, pages: Math.ceil(total / pagination.limit) };
+    }
+
+    async function reviewAdminIngredientData(productIdValue, reviewerId, input, requestId) {
+        if (!ObjectId.isValid(productIdValue)) throw new ProductError(404, "Product not found.", "PRODUCT_NOT_FOUND");
+        const database = await db();
+        const product = await database.collection("products").findOne({ _id: new ObjectId(productIdValue) });
+        if (!product) throw new ProductError(404, "Product not found.", "PRODUCT_NOT_FOUND");
+        const statuses = ["verified", "unverified", "incomplete"];
+        const ingredientStatus = input?.ingredientStatus;
+        const allergenStatus = input?.allergenStatus;
+        if (!statuses.includes(ingredientStatus) || !statuses.includes(allergenStatus)) {
+            throw new ProductError(400, "Provide valid ingredientStatus and allergenStatus values.", "INVALID_VERIFICATION_STATUS");
+        }
+        const verificationMethod = input?.verificationMethod;
+        const validMethods = ["packaging_review", "manufacturer_source", "seller_evidence", "open_food_facts"];
+        if (verificationMethod !== undefined && !validMethods.includes(verificationMethod)) {
+            throw new ProductError(400, "verificationMethod is invalid.", "INVALID_VERIFICATION_METHOD");
+        }
+        const evidence = product.ingredientEvidenceIds?.length
+            ? await database.collection("product_label_evidence").find({
+                _id: { $in: product.ingredientEvidenceIds },
+                productId: product._id,
+                evidenceType: "ingredient_label"
+            }).toArray()
+            : [];
+        const verifiedRequested = ingredientStatus === "verified" || allergenStatus === "verified";
+        let verificationSource = typeof input?.verificationSource === "string" ? input.verificationSource.trim().slice(0, 2000) : "";
+        if (verificationSource) {
+            let sourceUrl;
+            try {
+                sourceUrl = new URL(verificationSource);
+            } catch {
+                throw new ProductError(400, "verificationSource must be a public HTTPS URL.", "INVALID_VERIFICATION_SOURCE");
+            }
+            if (sourceUrl.protocol !== "https:" || sourceUrl.username || sourceUrl.password) {
+                throw new ProductError(400, "verificationSource must be a public HTTPS URL.", "INVALID_VERIFICATION_SOURCE");
+            }
+        } else if (evidence.length) {
+            verificationSource = `seller_label_evidence:${evidence.map((entry) => String(entry._id)).join(",")}`;
+        }
+        if (verifiedRequested && (!verificationSource || !verificationMethod)) {
+            throw new ProductError(400, "Verifying label data requires a source and verification method.", "VERIFICATION_EVIDENCE_REQUIRED");
+        }
+        const timestamp = now();
+        const set = { verificationReviewStatus: "reviewed", updatedAt: timestamp };
+        set.ingredientStatus = ingredientStatus;
+        set.allergenStatus = allergenStatus;
+        const unset = {};
+        if (verifiedRequested) {
+            set.verifiedAt = timestamp;
+            set.verifiedBy = new ObjectId(reviewerId);
+            set.verificationSource = verificationSource;
+            set.verificationMethod = verificationMethod;
+        } else {
+            unset.verifiedAt = "";
+            unset.verifiedBy = "";
+            unset.verificationSource = "";
+            unset.verificationMethod = "";
+        }
+        await database.collection("products").updateOne({ _id: product._id }, {
+            $set: set,
+            ...(Object.keys(unset).length ? { $unset: unset } : {})
+        });
+        if (verifiedRequested && evidence.length) {
+            await database.collection("product_label_evidence").updateMany(
+                { _id: { $in: evidence.map((entry) => entry._id) }, productId: product._id },
+                { $set: { status: "verified", reviewedBy: new ObjectId(reviewerId), reviewedAt: timestamp } }
+            );
+        }
+        await audit(database, reviewerId, requestId, "product.ingredient_data_reviewed", product._id, [
+            { field: "ingredientStatus", to: ingredientStatus },
+            { field: "allergenStatus", to: allergenStatus }
+        ]);
+        return { id: String(product._id), ingredientStatus, allergenStatus, verificationReviewStatus: "reviewed" };
     }
 
     async function archive(userId, productIdValue, requestId) {
@@ -538,7 +847,7 @@ export function createProductService({ getDb, now = () => new Date() }) {
         }
         if (typeof input.checksum !== "string" || !/^[a-fA-F0-9]{64}$/.test(input.checksum)) throw new ProductError(400, "Evidence checksum must be a SHA-256 hex digest.", "INVALID_EVIDENCE");
         if (!Number.isSafeInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > 10 * 1024 * 1024) throw new ProductError(400, "Evidence must be no larger than 10 MB.", "INVALID_EVIDENCE");
-        if (!["nutrition_label", "ingredient_label", "product_label"].includes(input.evidenceType)) throw new ProductError(400, "Unsupported evidenceType.", "INVALID_EVIDENCE");
+        if (!["nutrition_label", "product_label"].includes(input.evidenceType)) throw new ProductError(400, "Unsupported evidenceType for nutrition.", "INVALID_EVIDENCE");
         const timestamp = now();
         const evidence = {
             productId: product._id,
@@ -636,6 +945,7 @@ export function createProductService({ getDb, now = () => new Date() }) {
         create, list, detail, update, archive, submit,
         listVariants, createVariant, updateVariant, deactivateVariant,
         getNutrition, saveNutrition, addNutritionEvidence,
+        addIngredientEvidence, submitIngredientData, getAdminIngredientData, listAdminIngredientData, reviewAdminIngredientData,
         listCategories, listPublic, publicDetail
     };
 }
