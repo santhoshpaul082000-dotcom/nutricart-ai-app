@@ -14,7 +14,7 @@ FROM node:22-alpine AS production
 
 WORKDIR /app
 
-RUN npm insptall -g serve
+RUN npm install -g serve
 
 COPY --from=build /app/dist ./dist
 
